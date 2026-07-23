@@ -39,7 +39,7 @@ A playful, low-UI iOS app that answers one question, live: "I just ate a Big Mac
 - **Calculation**: pure client-side math, no network call needed beyond the food lookup:
   - **Per-item steps**: `steps_to_burn = calories / calories_burned_per_step(weight)` — used for each logged food/drink and summed into the running daily total.
   - **Live progress**: `percentage_today = real_steps_walked_today / steps_needed_today * 100`, where `steps_needed_today` is the sum of per-item steps for everything logged today, and `real_steps_walked_today` comes from HealthKit.
-  - **"Even mark"**: triggers a one-time celebration (animation/toast) the first time `percentage_today` crosses 100% on a given day; does not re-fire on subsequent crossings the same day.
+  - **"Even mark"**: triggers a one-time, quiet badge (e.g. "🏆 Even mark hit at 2:41 PM") the first time `percentage_today` crosses 100% on a given day; does not re-fire on subsequent crossings the same day. No animation — kept low-key per design review.
   - *Rationale*: keeps the food→steps math weight-only and simple (per earlier direction), while the "goal" side of the comparison is now real data instead of a synthetic estimate.
 
 ## Data Model
@@ -78,7 +78,7 @@ Daily steps-needed totals and the day-browsing view are **not** stored redundant
 
 1. **Sign-in** — Apple/Google buttons, shown once per install
 2. **Onboarding** — enter weight (one-time; editable later in Settings); request HealthKit step-count read permission
-3. **Home/Today screen** — search bar for food or drink (queries Nutritionix via Edge Function); logging an item adds it to today's log and updates the running **steps needed** total; real steps walked today (live from HealthKit) are compared against that total via a toggle between **raw steps needed** and **percentage** (real ÷ needed); crossing 100% for the first time that day triggers a small celebration (animation/toast); below the total, a chronological log of everything logged today
+3. **Home/Today screen** — search bar for food or drink (queries Nutritionix via Edge Function); logging an item adds it to today's log and updates the running **steps needed** total; real steps walked today (live from HealthKit) are compared against that total. The big number itself is tap-to-flip — no separate toggle control — switching between raw **steps needed** and **percentage** (real ÷ needed) on tap. Crossing 100% for the first time that day surfaces a small, quiet badge/pill (e.g. "🏆 Even mark hit at 2:41 PM") rather than an animation — low-key, never intrusive. Below the total, a chronological log of everything logged today.
 4. **Day History** — list of previous days, each shown as a summary (date, steps needed, real steps walked that day); tapping a day drills into that day's full log (same layout as Today, read-only)
 5. **Settings** — edit weight, sign out
 
