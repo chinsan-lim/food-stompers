@@ -2,13 +2,15 @@
 
 ## Purpose
 
-A playful, low-UI iOS app that answers one question: "I just ate a Big Mac — how many steps will it take to burn that off?" The goal is fun and immediacy, not calorie tracking or fitness coaching.
+A playful, low-UI iOS app that answers one question: "I just ate a Big Mac — how many steps will it take to burn that off?" — and keeps a running daily total of that across everything eaten and drunk in a day. The goal is fun and immediacy, not clinical calorie tracking or fitness coaching.
 
 ## Goals
 
-- Search a real food database and get an accurate calorie count for common items (including branded/fast-food)
+- Search a real food database and get an accurate calorie count for common items (including branded/fast-food and drinks)
 - Convert calories into a personalized "steps to burn it off" number, based on the user's weight
-- Keep the UI minimal and playful — one core interaction (search food → see steps), not a dashboard
+- Keep a running **daily total** of calories eaten/drunk and the cumulative steps needed to burn it off, resetting each calendar day (local timezone)
+- Show a log of everything eaten/drunk that day, and let users browse **past days** as distinct daily summaries
+- Keep the UI minimal and playful — one core interaction (search food/drink → see running total), not a dashboard
 - Store weight profile and food log history per user, synced via Supabase so it survives reinstalls/device changes
 - Ship to a small friends/family audience via TestFlight
 
@@ -47,17 +49,19 @@ A playful, low-UI iOS app that answers one question: "I just ate a Big Mac — h
 |---|---|---|
 | id | uuid | primary key |
 | user_id | uuid (FK) | |
-| food_name | text | from Nutritionix result |
+| food_name | text | from Nutritionix result (food or drink — unified, no type distinction) |
 | calories | numeric | from Nutritionix result |
 | steps_calculated | integer | computed at log time using weight at that time |
-| logged_at | timestamptz | |
+| logged_at | timestamptz | used both for chronological log order and for grouping into daily totals via `date(logged_at)` in the user's local timezone |
+
+Daily totals and the day-browsing view are **not** stored redundantly — they're computed on read via `SUM(calories)` / `SUM(steps_calculated)` grouped by day. No new tables needed.
 
 ## Core Flow / Screens
 
 1. **Sign-in** — Apple/Google buttons, shown once per install
 2. **Onboarding** — enter weight (one-time; editable later in Settings)
-3. **Home/log screen** — search bar for food (queries Nutritionix via Edge Function); tap a result → shows calories + a large, playful "steps to stomp this off" number
-4. **History** — simple list of past logged items with their calculated steps
+3. **Home/Today screen** — search bar for food or drink (queries Nutritionix via Edge Function); logging an item adds it to today's log and updates a prominent running **daily total** (total calories + total steps needed) shown at the top; below that, a chronological log of everything logged today
+4. **Day History** — list of previous days, each shown as a summary (date, total calories, total steps); tapping a day drills into that day's full log (same layout as Today, read-only)
 5. **Settings** — edit weight, sign out
 
 ## Error Handling
@@ -69,6 +73,7 @@ A playful, low-UI iOS app that answers one question: "I just ate a Big Mac — h
 ## Testing
 
 - Unit test the steps-calculation formula (calories + weight → steps) — the one piece of real business logic in the app
+- Unit test the daily-total aggregation logic (grouping log entries into calendar days, summing calories/steps), including a day-boundary edge case (entries near local midnight)
 - Manual verification of the UI flow via iOS Simulator (per the App Build Runbook's Step 8), rather than a full automated UI test suite, given the app's small scope
 
 ## Distribution
