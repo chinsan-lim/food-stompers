@@ -2297,12 +2297,13 @@ git commit -m "Add Day History screen with null-vs-zero steps distinction and tr
 
 **Files:**
 - Create: `ios/FoodStompers/FoodStompers/Views/SettingsView.swift`
-- Modify: `ios/FoodStompers/FoodStompers/ContentView.swift` (wire real weight/userId into `TodayView`, add tab navigation to Day History and Settings)
-- Modify: `ios/FoodStompers/FoodStompers/Views/TodayView.swift` (accept `userId`/`weightKg` as init parameters instead of the Task 18 placeholder)
+- Create: `ios/FoodStompers/FoodStompers/Views/MainTabsView.swift`
+- Modify: `ios/FoodStompers/FoodStompers/ContentView.swift` (route to `MainTabsView` once onboarded)
+- Modify: `ios/FoodStompers/FoodStompers/Views/TodayView.swift` (accept an externally-owned `TodayViewModel` instead of the Task 18 placeholder init)
 
 **Interfaces:**
-- Consumes: `AuthService`, `FoodLogOutbox.hasPendingSync` (Task 12) to block sign-out.
-- Produces: the final assembled app — `ContentView` now presents a `TabView` with Today, Day History, and Settings once onboarded.
+- Consumes: `AuthService`, `FoodLogOutbox.hasPendingSync` (Task 12) to block sign-out, `TodayViewModel` (Task 18).
+- Produces: the final assembled app — `ContentView` now presents `MainTabsView`, a `TabView` with Today, Day History, and Settings once onboarded, all sharing one `TodayViewModel`/`FoodLogOutbox` instance so Settings' pending-sync check reflects Today's actual state.
 
 - [ ] **Step 1: Implement `SettingsView`**
 
@@ -2333,17 +2334,35 @@ struct SettingsView: View {
 }
 ```
 
-- [ ] **Step 2: Fix `TodayView`'s initializer to take real dependencies**
+- [ ] **Step 2: Change `TodayView` to accept an externally-owned view model**
+
+`SettingsView`'s sign-out-block needs to see the *same* `FoodLogOutbox` that `TodayView` is actively logging into — not a second, disconnected instance that never receives any entries. So `TodayView` stops constructing its own `TodayViewModel` (the Task 18 placeholder) and instead receives one from its parent:
 
 ```swift
 // ios/FoodStompers/FoodStompers/Views/TodayView.swift (replace the Task 18 placeholder init)
 struct TodayView: View {
     @EnvironmentObject var authService: AuthService
     @EnvironmentObject var healthKitService: HealthKitService
-    @StateObject private var viewModel: TodayViewModel
+    @ObservedObject var viewModel: TodayViewModel
+
+    // ...body unchanged from Task 18 (it already only refers to `viewModel`, never constructs one)
+}
+```
+
+(`TodayView.swift` no longer needs its own `import Supabase` for this change, since it no longer references `SupabaseClient` directly — the owning view now does.)
+
+- [ ] **Step 3: Add `MainTabsView`, the single owner of the shared `TodayViewModel`**
+
+```swift
+// ios/FoodStompers/FoodStompers/Views/MainTabsView.swift
+import SwiftUI
+import Supabase
+
+struct MainTabsView: View {
+    @StateObject private var todayViewModel: TodayViewModel
 
     init(userId: UUID, weightKg: Double, supabase: SupabaseClient) {
-        _viewModel = StateObject(wrappedValue: TodayViewModel(
+        _todayViewModel = StateObject(wrappedValue: TodayViewModel(
             nutritionix: NutritionixService(supabase: supabase),
             supabase: supabase,
             userId: userId,
@@ -2351,13 +2370,22 @@ struct TodayView: View {
         ))
     }
 
-    // ...body unchanged from Task 18
+    var body: some View {
+        TabView {
+            TodayView(viewModel: todayViewModel)
+                .tabItem { Label("Today", systemImage: "figure.walk") }
+            DayHistoryView()
+                .tabItem { Label("History", systemImage: "calendar") }
+            SettingsView(outbox: todayViewModel.outbox)
+                .tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+    }
 }
 ```
 
-(Remove the `import Supabase` requirement conflict by ensuring `TodayView.swift` already imports `Supabase` for the `SupabaseClient` type — it does, from Task 18's `ViewModel` file; add `import Supabase` to `TodayView.swift` itself too since the initializer now references `SupabaseClient` directly.)
+`MainTabsView` is a real child view (not an inline `@ViewBuilder` function) specifically so SwiftUI preserves `@StateObject` identity across `ContentView` re-renders — an inline function re-runs on every parent body evaluation and would silently recreate `todayViewModel` (and its outbox) each time, reintroducing the same disconnected-instance bug this task exists to avoid.
 
-- [ ] **Step 3: Wire final routing in `ContentView`**
+- [ ] **Step 4: Wire final routing in `ContentView`**
 
 ```swift
 // ios/FoodStompers/FoodStompers/ContentView.swift
@@ -2385,30 +2413,12 @@ struct ContentView: View {
                 // carried over from Task 17's resume-flow fix.
                 OnboardingView(onComplete: {}, startAtHealthKitOnly: true)
             } else if let userId = authService.currentUserId, let weightKg {
-                mainTabs(userId: userId, weightKg: weightKg)
+                MainTabsView(userId: userId, weightKg: weightKg, supabase: authService.supabase)
             }
         }
         .environmentObject(authService)
         .environmentObject(healthKitService)
         .task { await loadInitialState() }
-    }
-
-    @ViewBuilder
-    private func mainTabs(userId: UUID, weightKg: Double) -> some View {
-        let todayViewModel = TodayViewModel(
-            nutritionix: NutritionixService(supabase: authService.supabase),
-            supabase: authService.supabase,
-            userId: userId,
-            weightKg: weightKg
-        )
-        TabView {
-            TodayView(userId: userId, weightKg: weightKg, supabase: authService.supabase)
-                .tabItem { Label("Today", systemImage: "figure.walk") }
-            DayHistoryView()
-                .tabItem { Label("History", systemImage: "calendar") }
-            SettingsView(outbox: todayViewModel.outbox)
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-        }
     }
 
     private func loadInitialState() async {
@@ -2430,24 +2440,22 @@ struct ContentView: View {
 }
 ```
 
-Note: `SettingsView`'s `outbox` is constructed fresh from a throwaway `todayViewModel` here rather than sharing the exact same instance `TodayView` uses — for v1 this is an acceptable simplification since `hasPendingSync` is only ever true for a few seconds around a log action, but flag this if it causes visibly stale state in manual testing; the fix (share one `TodayViewModel` instance via a parent `@StateObject` passed to both tabs) is a same-day follow-up, not a blocker.
-
-- [ ] **Step 4: Generate, build, and manually verify the complete app**
+- [ ] **Step 5: Generate, build, and manually verify the complete app**
 
 Run: `cd ios/FoodStompers && xcodegen generate && xcodebuild -project FoodStompers.xcodeproj -scheme FoodStompers -destination 'platform=iOS Simulator,name=iPhone 16' build`
 Expected: `** BUILD SUCCEEDED **`
 
-Manually verify the full flow end-to-end in Simulator: sign in → onboarding → Today (log an item, flip the hero number, see the log update) → switch to History tab → switch to Settings tab → attempt sign-out immediately after logging an item (should be blocked with the pending-sync message) → wait a moment and sign out successfully. Also verify the new-device resume flow: delete the app from the Simulator, reinstall, sign in with the same test account — onboarding should jump straight to the HealthKit permission step (no weight entry) since `profiles` already has a row but this fresh install has never requested HealthKit access.
+Manually verify the full flow end-to-end in Simulator: sign in → onboarding → Today (log an item, flip the hero number, see the log update) → switch to History tab → switch to Settings tab → attempt sign-out immediately after logging an item (should be blocked with the pending-sync message, confirming Settings sees the same outbox Today just wrote to) → wait a moment and sign out successfully. Also verify the new-device resume flow: delete the app from the Simulator, reinstall, sign in with the same test account — onboarding should jump straight to the HealthKit permission step (no weight entry) since `profiles` already has a row but this fresh install has never requested HealthKit access.
 
-- [ ] **Step 5: Manual RLS verification (per spec's Testing section)**
+- [ ] **Step 6: Manual RLS verification (per spec's Testing section)**
 
 Using the Supabase client (not the dashboard): sign in as two different test Google accounts in two Simulator instances (or reset and re-sign-in between checks), log an item as user A, then attempt to query `food_logs` as user B and confirm zero rows are visible for user A's data.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add ios/FoodStompers/FoodStompers/Views/SettingsView.swift ios/FoodStompers/FoodStompers/Views/TodayView.swift ios/FoodStompers/FoodStompers/ContentView.swift
-git commit -m "Wire final app: tab navigation, real weight/userId into Today, sign-out blocked on pending sync"
+git add ios/FoodStompers/FoodStompers/Views/SettingsView.swift ios/FoodStompers/FoodStompers/Views/MainTabsView.swift ios/FoodStompers/FoodStompers/Views/TodayView.swift ios/FoodStompers/FoodStompers/ContentView.swift
+git commit -m "Wire final app: MainTabsView sharing one TodayViewModel, sign-out blocked on pending sync"
 ```
 
 ---
@@ -2458,5 +2466,6 @@ git commit -m "Wire final app: tab navigation, real weight/userId into Today, si
 - **Two real gaps found and fixed during self-review, not left as noted-but-unfixed:**
   1. The initial draft of the new-device resume flow (Task 17) routed straight past `OnboardingView` entirely once a `profiles` row existed — which would have skipped requesting HealthKit permission on a second device, not just weight entry. Fixed by adding `HealthKitService.hasRequestedOnThisDevice` (Task 16, `@Published`+UserDefaults-backed) and a third routing branch in `ContentView` (Tasks 17 and 20) that shows `OnboardingView(startAtHealthKitOnly: true)` when a profile exists but this device hasn't been asked yet.
   2. The initial draft of `TodayViewModel.checkEvenMark` (Task 18) was dead code — nothing called it — and even if wired up, it would have done a client-side read-then-write for `even_mark_at`, reintroducing the exact race condition the eng review's Phase 3 fix was meant to prevent. Fixed by replacing it with `syncRealStepsAndCheckEvenMark`, which (a) always upserts `daily_steps.real_steps` so it's preserved in history, and (b) claims the even mark via a single atomic conditional `UPDATE ... WHERE even_mark_at IS NULL` at the database level, wired to fire both on every HealthKit step-count update and immediately after logging a new item (since logging can retroactively cross the threshold if real steps were already high).
-- **Known scoping calls made during planning** (not in the original spec, decided here for concreteness): the exact steps-per-calorie constant (Task 8, clearly commented as an approximation), the Edge Function's specific rate-limit mechanism (a small `rate_limits` table, Task 4), and `SettingsView` sharing a separate `TodayViewModel` instance rather than the exact same one (Task 20, flagged as an acceptable v1 simplification with a named follow-up).
+  3. **Found during the required pre-flight scan, before any implementer was dispatched:** the original Task 20 had `SettingsView` watching a `FoodLogOutbox` constructed from a throwaway `TodayViewModel` built inline inside an `@ViewBuilder` function — a completely different instance from the one `TodayView` actually logs into, and one that gets rebuilt from scratch on every `ContentView` body re-evaluation. `hasPendingSync` on that instance would never be true; the sign-out block would silently never fire. Fixed by extracting `MainTabsView`, a real child view that owns a single `@StateObject` `TodayViewModel` and passes that one instance to both `TodayView` and `SettingsView`.
+- **Known scoping calls made during planning** (not in the original spec, decided here for concreteness): the exact steps-per-calorie constant (Task 8, clearly commented as an approximation), and the Edge Function's specific rate-limit mechanism (a small `rate_limits` table, Task 4).
 - **External/third-party API notes:** three integration points (Nutritionix's exact query parameters in Task 5, supabase-swift's exact method signatures in Tasks 14-15, and its `.is()` null-filter syntax in Task 18) carry explicit "verify against current docs" notes rather than false-confidence exactness, since third-party API surfaces can drift after this plan was written.
