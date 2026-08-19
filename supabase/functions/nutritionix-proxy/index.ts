@@ -35,24 +35,23 @@ serve(async (req) => {
   // Per-user-per-minute rate limiting (see logic.ts for the threshold).
   const windowStart = new Date();
   windowStart.setSeconds(0, 0);
-  const { data: rateLimitRow } = await supabase
-    .from("rate_limits")
-    .select("request_count")
-    .eq("user_id", userId)
-    .eq("window_start", windowStart.toISOString())
-    .maybeSingle();
+  const { data: newCount, error: rateLimitError } = await supabase.rpc("increment_rate_limit", {
+    p_user_id: userId,
+    p_window_start: windowStart.toISOString(),
+  });
 
-  const currentCount = rateLimitRow?.request_count ?? 0;
-  if (isOverRateLimit(currentCount)) {
+  if (rateLimitError) {
+    const classification = classifyError(null, false);
+    return new Response(JSON.stringify({ error: classification }), {
+      status: statusForClassification(classification),
+    });
+  }
+
+  if (isOverRateLimit(newCount)) {
     return new Response(JSON.stringify({ error: "rate_limited" }), {
       status: statusForClassification("rate_limited"),
     });
   }
-
-  await supabase.from("rate_limits").upsert(
-    { user_id: userId, window_start: windowStart.toISOString(), request_count: currentCount + 1 },
-    { onConflict: "user_id,window_start" },
-  );
 
   let body: { query?: string };
   try {
