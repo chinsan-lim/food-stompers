@@ -128,7 +128,11 @@ create policy "food_logs_update_own" on public.food_logs
 
 create policy "food_logs_delete_own" on public.food_logs
   for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.food_logs to authenticated;
 ```
+
+Note: RLS policies alone are not sufficient for PostgREST access — table-level GRANTs to `authenticated` are required too (this project's `supabase/config.toml` has `auto_expose_new_tables` unset, meaning new tables are not auto-granted). No `anon` grant: RLS would block anon anyway since `auth.uid()` is null for unauthenticated requests, so granting only `authenticated` is correct defense-in-depth.
 
 Note: `id` has no `default` — it must be supplied by the client at insert time. This is intentional: it lets the app's optimistic local entry (Task 11) and its eventual synced row share one stable identity, so a network retry after an ambiguous failure can safely re-attempt the same insert with `ON CONFLICT (id) DO NOTHING` instead of risking a duplicate log entry.
 
@@ -180,7 +184,11 @@ create policy "daily_steps_update_own" on public.daily_steps
 
 create policy "daily_steps_delete_own" on public.daily_steps
   for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.daily_steps to authenticated;
 ```
+
+Note: the `grant` line is required alongside RLS for PostgREST access, same reasoning as Task 2's `food_logs` grant (`auto_expose_new_tables` is unset in `supabase/config.toml`); `authenticated` only, no `anon`.
 
 Note: `real_steps` is nullable — `null` means the app was never opened that day (no sync happened), distinct from a confirmed `0` steps walked. This is what lets Day History (Task 19) show "not tracked" instead of "0 steps" for a day the app was never opened.
 
