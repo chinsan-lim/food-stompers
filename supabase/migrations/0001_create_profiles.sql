@@ -18,3 +18,5 @@ create policy "profiles_update_own" on public.profiles
 
 create policy "profiles_delete_own" on public.profiles
   for delete using (auth.uid() = user_id);
+
+grant select, insert, update, delete on public.profiles to authenticated;
