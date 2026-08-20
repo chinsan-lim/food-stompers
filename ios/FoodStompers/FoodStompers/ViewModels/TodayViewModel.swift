@@ -23,21 +23,6 @@ final class TodayViewModel: ObservableObject {
     private var outboxObserver: AnyCancellable?
     private var didLoadRecentEntries = false
 
-    /// Produces the `daily_steps.date` upsert key, so it must emit a
-    /// literal ASCII `yyyy-MM-dd` for every user. A fixed `dateFormat`
-    /// alone doesn't guarantee that: under a locale whose default
-    /// numbering system isn't Latin (e.g. `ar_SA` with `-u-nu-arab`),
-    /// `DateFormatter` renders the digits in that system and Postgres
-    /// rejects the string — silently corrupting that user's day bucketing.
-    /// `en_US_POSIX` pins numbering, calendar, and separators.
-    private static let dateOnlyFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter
-    }()
-
     init(nutritionix: NutritionixService, supabase: SupabaseClient, userId: UUID, weightKg: Double) {
         self.nutritionix = nutritionix
         self.supabase = supabase
@@ -90,24 +75,6 @@ final class TodayViewModel: ObservableObject {
     /// `logFoundItem`/`logManualEntry`.
     func updateWeightKg(_ newWeightKg: Double) {
         weightKg = newWeightKg
-    }
-
-    /// Formats `date` into local device-calendar `yyyy-MM-dd`, matching the
-    /// key used for `daily_steps.date`. Exposed statically so
-    /// `DayHistoryView` can group `food_logs` entries into the same day
-    /// buckets when computing steps-needed for a past day.
-    static func localDateKey(for date: Date) -> String {
-        dateOnlyFormatter.string(from: date)
-    }
-
-    /// The inverse of `localDateKey(for:)`: turns a `yyyy-MM-dd` day key
-    /// back into the local-day `[start, end)` `Date` range it represents,
-    /// for scoping a `food_logs` query to exactly that day (used by the Day
-    /// History drill-in).
-    static func localDayRange(for dateKey: String, calendar: Calendar = .current) -> (start: Date, end: Date)? {
-        guard let start = dateOnlyFormatter.date(from: dateKey) else { return nil }
-        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
-        return (start, end)
     }
 
     func search() async {
@@ -300,7 +267,7 @@ final class TodayViewModel: ObservableObject {
     }
 
     private func syncRealStepsAndCheckEvenMark(realStepsWalked: Int) async {
-        let today = Self.dateOnlyFormatter.string(from: Date())
+        let today = DayBucketing.localDateKey(for: Date())
 
         try? await supabase.from("daily_steps").upsert([
             "user_id": AnyJSON.string(userId.uuidString),

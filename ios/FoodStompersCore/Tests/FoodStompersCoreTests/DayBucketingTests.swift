@@ -38,4 +38,45 @@ final class DayBucketingTests: XCTestCase {
 
         XCTAssertEqual(groups.count, 2)
     }
+
+    func testLocalDateKeyFormatsAsLiteralYyyyMmDd() {
+        let date = calendar.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 14, minute: 30))!
+
+        XCTAssertEqual(DayBucketing.localDateKey(for: date, calendar: calendar), "2026-03-05")
+    }
+
+    /// `localDayRange` is the inverse of `localDateKey`: a key produced by
+    /// one, fed back into the other, must round-trip to the same key
+    /// rather than drifting a day either way.
+    func testLocalDayRangeRoundTripsWithLocalDateKey() {
+        let date = calendar.date(from: DateComponents(year: 2026, month: 7, day: 19, hour: 23, minute: 45))!
+        let key = DayBucketing.localDateKey(for: date, calendar: calendar)
+
+        let range = DayBucketing.localDayRange(for: key, calendar: calendar)
+
+        XCTAssertNotNil(range)
+        // Any moment inside [start, end) must format back to the same key.
+        XCTAssertEqual(DayBucketing.localDateKey(for: range!.start, calendar: calendar), key)
+        let justBeforeEnd = range!.end.addingTimeInterval(-1)
+        XCTAssertEqual(DayBucketing.localDateKey(for: justBeforeEnd, calendar: calendar), key)
+        // The end boundary itself belongs to the next day.
+        XCTAssertNotEqual(DayBucketing.localDateKey(for: range!.end, calendar: calendar), key)
+    }
+
+    /// `localDayRange`'s start must agree with `startOfDay`'s device-local-day
+    /// semantics — the same boundary `itemsForToday`/`groupByLocalDay` use —
+    /// so a day's `[start, end)` range and its "same local day" grouping
+    /// never disagree about where midnight falls.
+    func testLocalDayRangeStartMatchesStartOfDay() {
+        let date = calendar.date(from: DateComponents(year: 2026, month: 11, day: 2, hour: 9))!
+        let key = DayBucketing.localDateKey(for: date, calendar: calendar)
+
+        let range = DayBucketing.localDayRange(for: key, calendar: calendar)
+
+        XCTAssertEqual(range?.start, DayBucketing.startOfDay(for: date, calendar: calendar))
+    }
+
+    func testLocalDayRangeReturnsNilForMalformedKey() {
+        XCTAssertNil(DayBucketing.localDayRange(for: "not-a-date", calendar: calendar))
+    }
 }
