@@ -1686,10 +1686,46 @@ git commit -m "Add HealthKitService: foreground-only live step count with denial
 - Create: `ios/FoodStompers/FoodStompers/Views/SignInView.swift`
 - Create: `ios/FoodStompers/FoodStompers/Views/OnboardingView.swift`
 - Modify: `ios/FoodStompers/FoodStompers/ContentView.swift`
+- Modify: `ios/FoodStompers/FoodStompers/FoodStompersApp.swift` (Google OAuth redirect callback)
+- Modify: `ios/FoodStompers/project.yml` (URL scheme for the OAuth redirect)
 
 **Interfaces:**
 - Consumes: `AuthService` (Task 14), `HealthKitService` (Task 16), `WeightCanonicalizer`/`WeightUnit` (Task 7).
 - Produces: routes the app to Sign-in → Onboarding → main app based on `AuthService.currentUserId` and whether a `profiles` row exists. Consumed by `ContentView` as the app's root routing.
+
+- [ ] **Step 0: Wire the Google OAuth redirect callback**
+
+`AuthService.signInWithGoogle()` (Task 14) hands off to a system browser/webview for the OAuth flow; without a registered URL scheme and an app-level handler, the browser has nowhere to redirect back to and sign-in silently hangs after the user approves. Two pieces:
+
+Add a URL scheme to `project.yml`'s `info.properties` (alongside the existing `NSHealthShareUsageDescription`):
+
+```yaml
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - com.googleusercontent.apps.<your-google-oauth-client-id>
+```
+
+Note: `<your-google-oauth-client-id>` here is the *reversed client ID* form Google's docs specify (the numeric/string prefix of your OAuth client ID, not the full `....apps.googleusercontent.com` string) — fill this in once a real Google OAuth client exists (same manual setup step already noted in Task 14 for `GoogleSignInConfig.clientID`), it cannot be known before then.
+
+Add the callback handler to the App scene:
+
+```swift
+// ios/FoodStompers/FoodStompers/FoodStompersApp.swift
+import SwiftUI
+import GoogleSignIn
+
+@main
+struct FoodStompersApp: App {
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .onOpenURL { url in
+                    GIDSignIn.sharedInstance.handle(url)
+                }
+        }
+    }
+}
+```
 
 - [ ] **Step 1: Implement `SignInView`**
 
@@ -1894,8 +1930,8 @@ Then, using the iOS Simulator tooling (per the App Build Runbook's Step 8): boot
 - [ ] **Step 5: Commit**
 
 ```bash
-git add ios/FoodStompers/FoodStompers/Views/SignInView.swift ios/FoodStompers/FoodStompers/Views/OnboardingView.swift ios/FoodStompers/FoodStompers/ContentView.swift
-git commit -m "Add sign-in and onboarding flow with weight validation and HealthKit rationale"
+git add ios/FoodStompers/FoodStompers/Views/SignInView.swift ios/FoodStompers/FoodStompers/Views/OnboardingView.swift ios/FoodStompers/FoodStompers/ContentView.swift ios/FoodStompers/FoodStompers/FoodStompersApp.swift ios/FoodStompers/project.yml
+git commit -m "Add sign-in and onboarding flow with weight validation, HealthKit rationale, and OAuth redirect handling"
 ```
 
 ---
