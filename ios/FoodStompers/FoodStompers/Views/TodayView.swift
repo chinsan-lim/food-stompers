@@ -11,6 +11,10 @@ struct TodayView: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            if let loadErrorMessage = viewModel.loadErrorMessage {
+                Text(loadErrorMessage).font(.caption).foregroundStyle(.red)
+            }
+
             heroNumber
                 .accessibilityHint("double-tap to switch between steps needed and percentage")
                 .onTapGesture { viewModel.toggleDisplay() }

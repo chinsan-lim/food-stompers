@@ -12,6 +12,7 @@ final class TodayViewModel: ObservableObject {
     @Published var searchErrorMessage: String?
     @Published var showingPercentage = false
     @Published var evenMarkMessage: String?
+    @Published var loadErrorMessage: String?
 
     private let sequencer = SearchRequestSequencer()
     private let nutritionix: NutritionixService
@@ -173,9 +174,13 @@ final class TodayViewModel: ObservableObject {
                 .value
         } catch {
             // Leave the flag unset so the next appear retries; the outbox
-            // keeps whatever this session already logged.
+            // keeps whatever this session already logged. Surface the
+            // failure so a stale-looking zero total isn't mistaken for
+            // "nothing logged yet."
+            loadErrorMessage = "Couldn't load today's log — check your connection and reopen this tab to retry."
             return
         }
+        loadErrorMessage = nil
         didLoadRecentEntries = true
 
         for row in rows {
