@@ -92,7 +92,30 @@ struct ContentView: View {
             // the same account signing back in after an expiry must not
             // reload, or the reload's spinner would unmount the tabs and
             // discard the outbox we just went to lengths to keep.
-            guard let newValue, newValue != lastSignedInUserId else { return }
+            guard let newValue else {
+                // `currentUserId` went nil: either a deliberate sign-out or
+                // a session expiry (see `AuthService.apply`, which sets
+                // `sessionExpired` synchronously *before* nilling
+                // `currentUserId` for an expiry, and synchronously to
+                // `false` before nilling it for `signOut()` — so this read
+                // is never racing the assignment). An expiry needs
+                // `lastSignedInUserId` to survive so `routedUserId` keeps
+                // routing to the mounted `MainTabsView`/outbox while
+                // Sign-in is presented over the top. A deliberate sign-out
+                // has no such need — and must clear it: otherwise, signing
+                // back in as the *same* account would hit the
+                // `newValue != lastSignedInUserId` guard below, skip
+                // `loadInitialState()`, and leave this view's own
+                // `weightKg` (and anything else loaded at sign-in) stale —
+                // e.g. silently reverting a weight edited in Settings
+                // during the previous session, since that edit only ever
+                // updated `TodayViewModel.weightKg`, never this `@State`.
+                if !authService.sessionExpired {
+                    lastSignedInUserId = nil
+                }
+                return
+            }
+            guard newValue != lastSignedInUserId else { return }
             lastSignedInUserId = newValue
             Task { await loadInitialState() }
         }

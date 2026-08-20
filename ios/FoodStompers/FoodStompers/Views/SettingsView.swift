@@ -130,6 +130,19 @@ struct SettingsView: View {
             }
         }
         .task { await loadWeight() }
+        .onChange(of: authService.sessionExpired) { wasExpired, isExpired in
+            // Same reasoning as `TodayView`/`DayHistoryView`/`DayDetailView`:
+            // `SettingsView` stays mounted under `MainTabsView`'s `TabView`
+            // (which itself survives a session expiry by design — see
+            // `ContentView.routedUserId`), so `.task`'s one-shot
+            // `loadWeight()` never re-fires when the expired-session cover
+            // dismisses. Without this, "Sign in to edit your weight" (set
+            // by `loadWeight()`'s `currentUserId == nil` guard while
+            // expired) would sit on screen after a successful re-auth with
+            // only the manual "Try Again" button as a way out.
+            guard wasExpired && !isExpired else { return }
+            Task { await loadWeight() }
+        }
     }
 
     private struct ProfileWeightRow: Decodable {

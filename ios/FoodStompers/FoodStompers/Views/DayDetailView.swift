@@ -81,6 +81,20 @@ struct DayDetailView: View {
         }
         .navigationTitle(date)
         .task { await load() }
+        .onChange(of: authService.sessionExpired) { wasExpired, isExpired in
+            // Same reasoning as `TodayView`/`DayHistoryView`: this view can
+            // stay mounted (under `DayHistoryView`'s `NavigationStack`,
+            // itself kept alive across the session-expiry cover — see
+            // `ContentView.routedUserId`) while a session expires and
+            // re-auth happens over the top. `.task` fires once per view
+            // identity and never re-fires on that cover's dismissal, so
+            // without this, "Sign in to view this day" (set by `load()`'s
+            // `currentUserId == nil` guard while expired) would sit on
+            // screen after a successful re-auth with only the manual "Try
+            // Again" button as a way out.
+            guard wasExpired && !isExpired else { return }
+            Task { await load() }
+        }
     }
 
     private func load() async {
