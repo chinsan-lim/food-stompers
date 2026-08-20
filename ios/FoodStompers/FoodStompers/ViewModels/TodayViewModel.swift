@@ -177,8 +177,14 @@ final class TodayViewModel: ObservableObject {
     /// Deliberately queries a wide (48h) window rather than "today":
     /// `DayBucketing` decides what counts as today in the *device's*
     /// calendar, so the query must not do local/UTC bucketing of its own.
-    func loadRecentEntries() async {
-        guard !didLoadRecentEntries else { return }
+    ///
+    /// - Parameter force: Bypasses the "already loaded once" guard. Used
+    ///   after a session-expiry re-auth to pick up anything that synced
+    ///   from elsewhere while this device's session was down — without it,
+    ///   a load that already succeeded once this launch would silently
+    ///   no-op forever.
+    func loadRecentEntries(force: Bool = false) async {
+        guard force || !didLoadRecentEntries else { return }
 
         let cutoff = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-48 * 60 * 60))
         let rows: [FoodLogRow]

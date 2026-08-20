@@ -101,7 +101,18 @@ struct ContentView: View {
     private func loadInitialState() async {
         isLoading = true
         loadErrorMessage = nil
-        await authService.restoreSession()
+        do {
+            try await authService.restoreSession()
+        } catch {
+            // A network failure while validating/refreshing an
+            // otherwise-still-valid session is not the same as "not signed
+            // in" — don't drop an established user on Sign-in with no
+            // explanation. Reuses the same error-message mechanism as the
+            // profile-load failure below.
+            loadErrorMessage = "Couldn't check your sign-in status — check your connection and try again."
+            isLoading = false
+            return
+        }
         if let userId = authService.currentUserId {
             lastSignedInUserId = userId
             struct ProfileRow: Decodable { let weight_kg: Double }

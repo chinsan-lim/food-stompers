@@ -49,6 +49,12 @@ final class HealthKitService: ObservableObject {
     /// cumulative step count whenever HealthKit reports new step data.
     func startObservingTodaySteps() {
         guard HKHealthStore.isHealthDataAvailable() else { return }
+        // `TodayView.onAppear` fires on every tab return, not just first
+        // launch — without stopping any existing observer first, each
+        // return leaked another `HKObserverQuery`, splitting callbacks
+        // across instances and making `queryAttemptsWithNoData` slower
+        // (or less reliable) to reach `maxAttemptsBeforeAssumingDenied`.
+        stopObserving()
         let query = HKObserverQuery(sampleType: stepCountType, predicate: nil) { [weak self] _, completionHandler, _ in
             Task { @MainActor in
                 await self?.refreshTodayStepCount()

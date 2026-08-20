@@ -72,6 +72,26 @@ struct TodayView: View {
         .onChange(of: healthKitService.todayStepCount) { _, newValue in
             viewModel.updateRealSteps(newValue ?? 0)
         }
+        .onChange(of: authService.sessionExpired) { wasExpired, isExpired in
+            // Only the *true → false* edge is a successful re-auth. The
+            // `.task` above runs once per view identity and never re-fires
+            // when the expired-session cover dismisses (this same
+            // `TodayView`/`TodayViewModel` stays mounted the whole time by
+            // design — see `ContentView.routedUserId`), so without this the
+            // outbox's failed/pending entries and a stale load error would
+            // just sit there until the user logs something new, relaunches,
+            // or finds the Settings Retry button.
+            guard wasExpired && !isExpired else { return }
+            viewModel.loadErrorMessage = nil
+            Task {
+                // Reload first (force: true, since a prior successful load
+                // this launch would otherwise short-circuit) to pick up
+                // anything that synced elsewhere while this session was
+                // down, then retry whatever's still failed locally.
+                await viewModel.loadRecentEntries(force: true)
+                await viewModel.retryFailedEntries()
+            }
+        }
     }
 
     /// Heuristic, not a definitive flag — iOS never reports read denial

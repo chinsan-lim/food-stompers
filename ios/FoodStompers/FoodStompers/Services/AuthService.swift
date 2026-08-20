@@ -74,10 +74,22 @@ final class AuthService: ObservableObject {
         }
     }
 
-    func restoreSession() async {
-        if let session = try? await supabase.auth.session {
+    /// Restores a persisted session at cold launch. `AuthError.sessionMissing`
+    /// is thrown by `supabase.auth.session` exactly when no session was ever
+    /// stored locally — the expected state for a first-time or fully
+    /// signed-out user — so it's swallowed here same as before. Anything
+    /// else (a network failure while validating or refreshing an
+    /// otherwise-still-valid session) is rethrown rather than swallowed by a
+    /// bare `try?`: that used to leave `currentUserId` silently nil, routing
+    /// an established user to Sign-in with no explanation. The caller
+    /// surfaces the rethrow as a distinguishable error instead.
+    func restoreSession() async throws {
+        do {
+            let session = try await supabase.auth.session
             currentUserId = session.user.id
             sessionExpired = false
+        } catch AuthError.sessionMissing {
+            // Expected: no persisted session. Leave currentUserId nil.
         }
     }
 

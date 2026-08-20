@@ -40,6 +40,15 @@ struct DayHistoryView: View {
             }
         }
         .task { await loadSummaries() }
+        .onChange(of: authService.sessionExpired) { wasExpired, isExpired in
+            // Same reasoning as `TodayView`: `.task` fires once per view
+            // identity and this view stays mounted across a session-expiry
+            // cover, so a stale error from before re-auth (or a history
+            // that grew on another device while this one was signed out)
+            // would otherwise sit on screen until the tab was torn down.
+            guard wasExpired && !isExpired else { return }
+            Task { await loadSummaries() }
+        }
     }
 
     /// A failed load is not an empty history. The previous `try? ... ?? []`
