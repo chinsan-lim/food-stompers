@@ -1,5 +1,6 @@
 // ios/FoodStompers/FoodStompers/Services/AuthService.swift
 import Foundation
+import UIKit
 import Supabase
 import GoogleSignIn
 
