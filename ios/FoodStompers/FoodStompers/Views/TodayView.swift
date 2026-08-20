@@ -7,6 +7,7 @@ struct TodayView: View {
     @EnvironmentObject var healthKitService: HealthKitService
     @StateObject private var viewModel: TodayViewModel
     @State private var showingManualEntry = false
+    @State private var searchDebounceTask: Task<Void, Never>?
 
     init() {
         // Placeholder init satisfied properly once AuthService/weight are
@@ -44,6 +45,8 @@ struct TodayView: View {
                         }
                         if entry.syncState == .pending {
                             Text("pending sync").font(.caption2).foregroundStyle(.orange)
+                        } else if entry.syncState == .failed {
+                            Text("sync failed").font(.caption2).foregroundStyle(.red)
                         }
                         Spacer()
                         Text("\(entry.stepsCalculated) steps")
@@ -75,7 +78,12 @@ struct TodayView: View {
             TextField("Log food or drink", text: $viewModel.searchQuery)
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: viewModel.searchQuery) { _, _ in
-                    Task { try? await Task.sleep(for: .milliseconds(300)); await viewModel.search() }
+                    searchDebounceTask?.cancel()
+                    searchDebounceTask = Task {
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        await viewModel.search()
+                    }
                 }
 
             if let error = viewModel.searchErrorMessage {

@@ -74,7 +74,7 @@ final class TodayViewModel: ObservableObject {
     }
 
     func logManualEntry(foodName: String, calories: Double) {
-        guard calories > 0 else { return }
+        guard calories > 0, calories < 20000 else { return }
         let steps = StepsCalculator.stepsToBurn(calories: calories, weightKg: weightKg)
         let entry = FoodLogEntry(foodName: foodName, calories: calories, source: .manual, stepsCalculated: steps)
         logEntry(entry)
