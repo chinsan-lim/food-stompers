@@ -48,6 +48,7 @@ final class HealthKitService: ObservableObject {
     /// Starts a live, foreground-only observer that re-queries today's
     /// cumulative step count whenever HealthKit reports new step data.
     func startObservingTodaySteps() {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
         let query = HKObserverQuery(sampleType: stepCountType, predicate: nil) { [weak self] _, completionHandler, _ in
             Task { @MainActor in
                 await self?.refreshTodayStepCount()
