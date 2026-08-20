@@ -66,7 +66,17 @@ struct ContentView: View {
                 // carried over from Task 17's resume-flow fix.
                 OnboardingView(onComplete: {}, startAtHealthKitOnly: true)
             } else if let userId = routedUserId, let weightKg {
-                MainTabsView(userId: userId, weightKg: weightKg, supabase: authService.supabase)
+                MainTabsView(
+                    userId: userId,
+                    weightKg: weightKg,
+                    supabase: authService.supabase,
+                    // Keeps this view's own `weightKg` in sync with a weight
+                    // saved in Settings. `MainTabsView` already forwards the
+                    // edit to `TodayViewModel`; without also routing it back
+                    // up here, this `@State` would stay stale for the rest
+                    // of the session (it's only ever read at construction).
+                    onWeightUpdated: { newWeightKg in self.weightKg = newWeightKg }
+                )
                     // Rebuild only when the *account* changes. `routedUserId`
                     // is deliberately stable across an expiry, so this does
                     // not fire there — which is the whole point.

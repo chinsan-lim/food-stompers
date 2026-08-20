@@ -141,6 +141,10 @@ struct SettingsView: View {
             // expired) would sit on screen after a successful re-auth with
             // only the manual "Try Again" button as a way out.
             guard wasExpired && !isExpired else { return }
+            // Clear stale save/error messages from before the expiry, same
+            // as `TodayView`'s equivalent handler clears `loadErrorMessage`.
+            weightErrorMessage = nil
+            weightSavedMessage = nil
             Task { await loadWeight() }
         }
     }
@@ -168,20 +172,30 @@ struct SettingsView: View {
                 .execute()
                 .value
             if let row {
-                let unit = WeightUnit(rawValue: row.weight_unit) ?? .lb
-                // Arm the guard only when this assignment will actually
-                // change `weightUnit` (default `.lb` vs. a stored `.kg`,
-                // or vice versa on a future reload) — that's exactly when
-                // `.onChange(of: weightUnit)` will fire and needs to be
-                // told to skip. If the stored unit already matches the
-                // current `weightUnit`, no `.onChange` fires, so there's
-                // nothing to guard and the flag is left untouched.
-                if unit != weightUnit {
-                    isApplyingLoadedWeight = true
+                // Only overwrite what's on screen when there's an actual
+                // reason to: the field is empty (nothing loaded/typed yet)
+                // or the previous load errored. Without this guard, a
+                // reload triggered by expiry-recovery
+                // (`.onChange(of: authService.sessionExpired)` below) would
+                // unconditionally clobber a not-yet-saved weight the user
+                // was mid-typing when the expiry hit, silently replacing it
+                // with the old stored value.
+                if weightInput.isEmpty || weightLoadErrorMessage != nil {
+                    let unit = WeightUnit(rawValue: row.weight_unit) ?? .lb
+                    // Arm the guard only when this assignment will actually
+                    // change `weightUnit` (default `.lb` vs. a stored `.kg`,
+                    // or vice versa on a future reload) — that's exactly when
+                    // `.onChange(of: weightUnit)` will fire and needs to be
+                    // told to skip. If the stored unit already matches the
+                    // current `weightUnit`, no `.onChange` fires, so there's
+                    // nothing to guard and the flag is left untouched.
+                    if unit != weightUnit {
+                        isApplyingLoadedWeight = true
+                    }
+                    weightUnit = unit
+                    let displayValue = WeightCanonicalizer.fromCanonicalKg(kg: row.weight_kg, unit: unit)
+                    weightInput = Self.trimmedWeightString(displayValue)
                 }
-                weightUnit = unit
-                let displayValue = WeightCanonicalizer.fromCanonicalKg(kg: row.weight_kg, unit: unit)
-                weightInput = Self.trimmedWeightString(displayValue)
             }
             weightLoadErrorMessage = nil
         } catch {
