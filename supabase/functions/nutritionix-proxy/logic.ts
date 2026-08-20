@@ -32,8 +32,13 @@ export function mapNutritionixResponse(raw: NutritionixInstantResponse): MappedR
 
 export type ErrorClassification = "rate_limited" | "upstream_failure" | "unexpected";
 
-export function classifyError(nutritionixStatus: number | null, isRateLimited: boolean): ErrorClassification {
+export function classifyError(
+  nutritionixStatus: number | null,
+  isRateLimited: boolean,
+  isUpstreamUnreachable = false,
+): ErrorClassification {
   if (isRateLimited) return "rate_limited";
+  if (isUpstreamUnreachable) return "upstream_failure";
   if (nutritionixStatus !== null && nutritionixStatus >= 400) return "upstream_failure";
   return "unexpected";
 }

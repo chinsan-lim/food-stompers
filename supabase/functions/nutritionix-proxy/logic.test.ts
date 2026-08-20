@@ -49,6 +49,18 @@ Deno.test("classifyError returns unexpected when no status is known", () => {
   assertEquals(classifyError(null, false), "unexpected");
 });
 
+Deno.test("classifyError returns upstream_failure when the upstream fetch itself was unreachable", () => {
+  // fetch() throwing (DNS failure, connection refused, timeout) never
+  // produces an HTTP status, but it's still a Nutritionix outage — it
+  // should be classified the same as a 5xx, not lumped in with genuinely
+  // unanticipated errors.
+  assertEquals(classifyError(null, false, true), "upstream_failure");
+});
+
+Deno.test("classifyError prioritizes rate limiting over an unreachable upstream", () => {
+  assertEquals(classifyError(null, true, true), "rate_limited");
+});
+
 Deno.test("statusForClassification maps to the spec'd HTTP codes", () => {
   assertEquals(statusForClassification("rate_limited"), 429);
   assertEquals(statusForClassification("upstream_failure"), 502);

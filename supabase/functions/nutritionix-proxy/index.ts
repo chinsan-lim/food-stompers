@@ -28,6 +28,7 @@ serve(async (req) => {
   const { data: userData, error: authError } = await supabase.auth.getUser(jwt);
 
   if (authError || !userData?.user) {
+    console.error("nutritionix-proxy: auth failure", authError?.message ?? "no user on session");
     return new Response(JSON.stringify({ error: "invalid_token" }), { status: 401 });
   }
   const userId = userData.user.id;
@@ -41,6 +42,7 @@ serve(async (req) => {
   });
 
   if (rateLimitError) {
+    console.error("nutritionix-proxy: rate-limit-check failure", rateLimitError.message);
     const classification = classifyError(null, false);
     return new Response(JSON.stringify({ error: classification }), {
       status: statusForClassification(classification),
@@ -82,6 +84,7 @@ serve(async (req) => {
     nutritionixStatus = nutritionixRes.status;
 
     if (!nutritionixRes.ok) {
+      console.error("nutritionix-proxy: Nutritionix returned an error status", nutritionixStatus);
       const classification = classifyError(nutritionixStatus, false);
       return new Response(JSON.stringify({ error: classification }), {
         status: statusForClassification(classification),
@@ -94,8 +97,18 @@ serve(async (req) => {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
-  } catch {
-    const classification = classifyError(nutritionixStatus, false);
+  } catch (err) {
+    // nutritionixStatus is still null here when fetch() itself threw (DNS
+    // failure, connection refused, timeout, etc.) rather than the fetch
+    // resolving with a non-2xx response — that's an upstream-unreachable
+    // failure, not an unclassified one.
+    const isUpstreamUnreachable = nutritionixStatus === null;
+    console.error(
+      "nutritionix-proxy: Nutritionix fetch failure",
+      isUpstreamUnreachable ? "(network-level, no HTTP status)" : "(after receiving a status)",
+      err instanceof Error ? err.message : String(err),
+    );
+    const classification = classifyError(nutritionixStatus, false, isUpstreamUnreachable);
     return new Response(JSON.stringify({ error: classification }), {
       status: statusForClassification(classification),
     });
