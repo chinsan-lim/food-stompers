@@ -23,10 +23,18 @@ final class TodayViewModel: ObservableObject {
     private var outboxObserver: AnyCancellable?
     private var didLoadRecentEntries = false
 
+    /// Produces the `daily_steps.date` upsert key, so it must emit a
+    /// literal ASCII `yyyy-MM-dd` for every user. A fixed `dateFormat`
+    /// alone doesn't guarantee that: under a locale whose default
+    /// numbering system isn't Latin (e.g. `ar_SA` with `-u-nu-arab`),
+    /// `DateFormatter` renders the digits in that system and Postgres
+    /// rejects the string — silently corrupting that user's day bucketing.
+    /// `en_US_POSIX` pins numbering, calendar, and separators.
     private let dateOnlyFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         return formatter
     }()
 
@@ -54,8 +62,19 @@ final class TodayViewModel: ObservableObject {
         todaysEntries.reduce(0) { $0 + $1.stepsCalculated }
     }
 
-    func display(realStepsWalked: Int) -> ProgressDisplay {
-        DailyProgress.display(showingPercentage: showingPercentage, realStepsWalked: realStepsWalked, stepsNeeded: stepsNeededToday)
+    /// - Parameter allowPercentage: False when HealthKit read access looks
+    ///   denied. `realStepsWalked` is then a fabricated zero rather than a
+    ///   measurement, so a percentage of it would be a confident-looking
+    ///   lie; the caller also hides the tap-to-flip affordance. Gating here
+    ///   rather than in `DailyProgress` keeps the pure core unaware of
+    ///   HealthKit, and leaves `showingPercentage` untouched so the
+    ///   preference is restored if access is later granted.
+    func display(realStepsWalked: Int, allowPercentage: Bool = true) -> ProgressDisplay {
+        DailyProgress.display(
+            showingPercentage: showingPercentage && allowPercentage,
+            realStepsWalked: realStepsWalked,
+            stepsNeeded: stepsNeededToday
+        )
     }
 
     func toggleDisplay() {

@@ -5,11 +5,21 @@ struct DayHistoryView: View {
     @EnvironmentObject var authService: AuthService
     @State private var summaries: [DailyStepsSummary] = []
     @State private var isLoading = true
+    @State private var errorMessage: String?
 
     var body: some View {
         Group {
             if isLoading {
                 ProgressView()
+            } else if let errorMessage {
+                VStack(spacing: 12) {
+                    Text(errorMessage)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.red)
+                    Button("Try Again") { Task { await loadSummaries() } }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding()
             } else if summaries.isEmpty {
                 Text("No days logged yet.").foregroundStyle(.secondary)
             } else {
@@ -29,14 +39,30 @@ struct DayHistoryView: View {
                 }
             }
         }
-        .task {
-            summaries = (try? await authService.supabase
+        .task { await loadSummaries() }
+    }
+
+    /// A failed load is not an empty history. The previous `try? ... ?? []`
+    /// rendered a dropped connection, an expired session and a decode error
+    /// identically to "No days logged yet" — the one case where the user is
+    /// meant to conclude nothing is wrong. Keep them distinct, and offer an
+    /// explicit retry: `.task` fires once per view identity, and TabView
+    /// keeps this tab mounted after its first visit, so simply switching
+    /// tabs would never re-run the load.
+    private func loadSummaries() async {
+        isLoading = true
+        do {
+            summaries = try await authService.supabase
                 .from("daily_steps")
                 .select()
                 .order("date", ascending: false)
                 .execute()
-                .value) ?? []
-            isLoading = false
+                .value
+            errorMessage = nil
+        } catch {
+            summaries = []
+            errorMessage = "Couldn't load your history — check your connection."
         }
+        isLoading = false
     }
 }

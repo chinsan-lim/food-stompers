@@ -1,5 +1,6 @@
 // ios/FoodStompers/FoodStompers/Views/TodayView.swift
 import SwiftUI
+import UIKit
 import FoodStompersCore
 
 struct TodayView: View {
@@ -16,8 +17,21 @@ struct TodayView: View {
             }
 
             heroNumber
-                .accessibilityHint("double-tap to switch between steps needed and percentage")
-                .onTapGesture { viewModel.toggleDisplay() }
+                // Without Health data the hero number is just "steps
+                // needed" — there is no second face to flip to, so drop the
+                // affordance and the hint rather than offering a tap that
+                // does nothing visible.
+                .accessibilityHint(healthAccessLikelyDenied
+                    ? "steps needed today"
+                    : "double-tap to switch between steps needed and percentage")
+                .onTapGesture {
+                    guard !healthAccessLikelyDenied else { return }
+                    viewModel.toggleDisplay()
+                }
+
+            if healthAccessLikelyDenied {
+                healthAccessNotice
+            }
 
             if let evenMarkMessage = viewModel.evenMarkMessage {
                 Text(evenMarkMessage).font(.caption).padding(6).background(.thinMaterial, in: Capsule())
@@ -60,9 +74,23 @@ struct TodayView: View {
         }
     }
 
+    /// Heuristic, not a definitive flag — iOS never reports read denial
+    /// directly (see `HealthKitService.readAccessLikelyDenied`), so this
+    /// only ever degrades the UI, never blocks logging food.
+    private var healthAccessLikelyDenied: Bool {
+        healthKitService.readAccessLikelyDenied
+    }
+
     private var heroNumber: some View {
         Group {
-            switch viewModel.display(realStepsWalked: healthKitService.todayStepCount ?? 0) {
+            switch viewModel.display(
+                realStepsWalked: healthKitService.todayStepCount ?? 0,
+                // With no step data, `realStepsWalked` is a stand-in zero,
+                // not a measurement — a percentage of it would read as a
+                // confident "0% of the way there" rather than "we can't
+                // tell". Pin the hero to raw steps needed instead.
+                allowPercentage: !healthAccessLikelyDenied
+            ) {
             case .percentage(let value):
                 Text("\(Int(value))%")
             case .rawSteps(let value):
@@ -70,6 +98,25 @@ struct TodayView: View {
             }
         }
         .font(.system(size: 48, weight: .bold))
+    }
+
+    /// The consumer for `HealthKitService.readAccessLikelyDenied`: explains
+    /// why progress and the even mark are unavailable and offers the only
+    /// route to fixing it. iOS gives no API to re-prompt for a HealthKit
+    /// permission once answered, so deep-linking into Settings is the only
+    /// actionable next step available.
+    private var healthAccessNotice: some View {
+        VStack(spacing: 4) {
+            Text("Enable Health access in Settings to see your progress — until then this stays a plain steps-needed count, and the even mark can't be awarded.")
+                .font(.caption)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Open Settings") {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            }
+            .font(.caption)
+        }
     }
 
     private var searchSection: some View {

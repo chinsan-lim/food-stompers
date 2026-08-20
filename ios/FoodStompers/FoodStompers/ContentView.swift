@@ -7,12 +7,49 @@ struct ContentView: View {
     @State private var hasProfile = false
     @State private var weightKg: Double?
     @State private var isLoading = true
+    @State private var loadErrorMessage: String?
+    /// Last user the UI was built for. Kept so an *expired* session — which
+    /// nils `authService.currentUserId` — doesn't change what's mounted;
+    /// see `routedUserId`.
+    @State private var lastSignedInUserId: UUID?
+
+    /// The user the view hierarchy routes on. During an expiry this keeps
+    /// returning the last known id even though there's no live session, so
+    /// MainTabsView (and with it the `TodayViewModel` holding today's
+    /// not-yet-synced outbox) stays mounted while Sign-in is presented over
+    /// the top. Routing on `currentUserId` directly would swap in
+    /// `SignInView`, destroying the `@StateObject` and losing exactly the
+    /// local state the spec says an expiry must preserve. A deliberate
+    /// sign-out doesn't set `sessionExpired`, so it still tears the
+    /// hierarchy down as before.
+    private var routedUserId: UUID? {
+        if let currentUserId = authService.currentUserId { return currentUserId }
+        return authService.sessionExpired ? lastSignedInUserId : nil
+    }
+
+    /// True only while a live session is missing *and* the reason is expiry.
+    private var isShowingExpiredSessionSignIn: Bool {
+        authService.sessionExpired && authService.currentUserId == nil
+    }
 
     var body: some View {
         Group {
             if isLoading {
                 ProgressView()
-            } else if authService.currentUserId == nil {
+            } else if let loadErrorMessage {
+                // A profile we failed to *read* is not a profile that
+                // doesn't exist. Offer a retry instead of falling through
+                // to onboarding, which would send an established user back
+                // to square one over a momentary blip.
+                VStack(spacing: 16) {
+                    Text(loadErrorMessage)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.red)
+                    Button("Try Again") { Task { await loadInitialState() } }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding()
+            } else if routedUserId == nil {
                 SignInView()
             } else if !hasProfile || weightKg == nil {
                 // First-ever onboarding: full flow, weight entry included.
@@ -28,28 +65,70 @@ struct ContentView: View {
                 // device has never been asked for HealthKit access —
                 // carried over from Task 17's resume-flow fix.
                 OnboardingView(onComplete: {}, startAtHealthKitOnly: true)
-            } else if let userId = authService.currentUserId, let weightKg {
+            } else if let userId = routedUserId, let weightKg {
                 MainTabsView(userId: userId, weightKg: weightKg, supabase: authService.supabase)
+                    // Rebuild only when the *account* changes. `routedUserId`
+                    // is deliberately stable across an expiry, so this does
+                    // not fire there — which is the whole point.
+                    .id(userId)
             }
         }
         .environmentObject(authService)
         .environmentObject(healthKitService)
+        .fullScreenCover(isPresented: Binding(
+            get: { isShowingExpiredSessionSignIn },
+            // Read-only: the cover is dismissed by signing back in (which
+            // flips the condition), never by the user waving it away —
+            // there is nothing usable behind it without a session.
+            set: { _ in }
+        )) {
+            SignInView()
+                .environmentObject(authService)
+                .environmentObject(healthKitService)
+        }
         .task { await loadInitialState() }
+        .onChange(of: authService.currentUserId) { _, newValue in
+            // A *different* account signing in needs its own profile read;
+            // the same account signing back in after an expiry must not
+            // reload, or the reload's spinner would unmount the tabs and
+            // discard the outbox we just went to lengths to keep.
+            guard let newValue, newValue != lastSignedInUserId else { return }
+            lastSignedInUserId = newValue
+            Task { await loadInitialState() }
+        }
     }
 
     private func loadInitialState() async {
+        isLoading = true
+        loadErrorMessage = nil
         await authService.restoreSession()
         if let userId = authService.currentUserId {
+            lastSignedInUserId = userId
             struct ProfileRow: Decodable { let weight_kg: Double }
-            let row: ProfileRow? = try? await authService.supabase
-                .from("profiles")
-                .select("weight_kg")
-                .eq("user_id", value: userId.uuidString)
-                .single()
-                .execute()
-                .value
-            hasProfile = row != nil
-            weightKg = row?.weight_kg
+            do {
+                // `maybeSingle()`, not `single()`, is what separates the two
+                // outcomes `try?` used to collapse into `hasProfile = false`:
+                // a genuine zero-row match — the expected first-time user —
+                // decodes to nil, while a network failure, an expired
+                // session or a decode error still throws. Verified against
+                // the pinned supabase-swift 2.55.1, whose `PostgrestBuilder`
+                // converts only the zero-row variant of `PGRST116` into a
+                // nil value and rethrows everything else (including the
+                // multiple-rows variant of the same code).
+                let row: ProfileRow? = try await authService.supabase
+                    .from("profiles")
+                    .select("weight_kg")
+                    .eq("user_id", value: userId.uuidString)
+                    .maybeSingle()
+                    .execute()
+                    .value
+                hasProfile = row != nil
+                weightKg = row?.weight_kg
+            } catch {
+                loadErrorMessage = "Couldn't reach the server — check your connection and try again."
+                isLoading = false
+                return
+            }
         }
         isLoading = false
     }
