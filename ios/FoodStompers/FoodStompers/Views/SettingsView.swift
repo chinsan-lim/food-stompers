@@ -24,6 +24,14 @@ struct SettingsView: View {
     @State private var weightErrorMessage: String?
     @State private var weightSavedMessage: String?
     @State private var isSavingWeight = false
+    /// Distinguishes `loadWeight()` programmatically assigning `weightUnit`
+    /// (to the stored unit) from the user tapping the picker. Armed only
+    /// when the load is actually about to change `weightUnit`, so it's
+    /// guaranteed to be consumed (and cleared) by the `.onChange` fire that
+    /// assignment triggers — see the note on `.onChange(of: weightUnit)`
+    /// below for why it's cleared there rather than right after the
+    /// assignment in `loadWeight()`.
+    @State private var isApplyingLoadedWeight = false
 
     var body: some View {
         Form {
@@ -55,6 +63,32 @@ struct SettingsView: View {
                 }
             }
             .onChange(of: weightUnit) { oldUnit, newUnit in
+                // `loadWeight()` sets `weightUnit` to the stored unit
+                // programmatically, in the same synchronous block where it
+                // also sets `weightInput` to the already-correct display
+                // value for that unit. That assignment fires this
+                // `.onChange` too (SwiftUI can't tell a programmatic set
+                // apart from a picker tap) — and without this guard, it
+                // would reinterpret the already-correct value as if it were
+                // still in the old unit and reconvert it again, corrupting
+                // it (e.g. ~2.2x too low for a kg user, since the default
+                // unit before loading is lb).
+                //
+                // `isApplyingLoadedWeight` is consumed (cleared) *here*,
+                // not right after the assignment in `loadWeight()`: SwiftUI
+                // coalesces @State writes that happen within the same
+                // synchronous span into a single deferred update, and this
+                // closure reads `isApplyingLoadedWeight`'s *live* value at
+                // the time it actually runs (not a snapshot from when
+                // `weightUnit` changed). Set-then-immediately-unset in the
+                // same synchronous block in `loadWeight()` would already
+                // be back to `false` by the time this closure fires,
+                // silently defeating the guard. Clearing it here instead —
+                // exactly when it's consumed — is what makes it reliable.
+                if isApplyingLoadedWeight {
+                    isApplyingLoadedWeight = false
+                    return
+                }
                 // Without this, flipping the segmented picker leaves the
                 // displayed number unchanged but reinterprets it in the new
                 // unit — e.g. a pre-filled "154.3" (lb, from a stored 70kg)
@@ -122,6 +156,16 @@ struct SettingsView: View {
                 .value
             if let row {
                 let unit = WeightUnit(rawValue: row.weight_unit) ?? .lb
+                // Arm the guard only when this assignment will actually
+                // change `weightUnit` (default `.lb` vs. a stored `.kg`,
+                // or vice versa on a future reload) — that's exactly when
+                // `.onChange(of: weightUnit)` will fire and needs to be
+                // told to skip. If the stored unit already matches the
+                // current `weightUnit`, no `.onChange` fires, so there's
+                // nothing to guard and the flag is left untouched.
+                if unit != weightUnit {
+                    isApplyingLoadedWeight = true
+                }
                 weightUnit = unit
                 let displayValue = WeightCanonicalizer.fromCanonicalKg(kg: row.weight_kg, unit: unit)
                 weightInput = Self.trimmedWeightString(displayValue)
