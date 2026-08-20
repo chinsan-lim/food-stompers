@@ -1,4 +1,5 @@
 // ios/FoodStompers/FoodStompers/ViewModels/TodayViewModel.swift
+import Combine
 import Foundation
 import FoodStompersCore
 import Supabase
@@ -18,6 +19,8 @@ final class TodayViewModel: ObservableObject {
     private let userId: UUID
     private let weightKg: Double
     private var lastKnownRealSteps: Int = 0
+    private var outboxObserver: AnyCancellable?
+    private var didLoadRecentEntries = false
 
     private let dateOnlyFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -31,6 +34,15 @@ final class TodayViewModel: ObservableObject {
         self.supabase = supabase
         self.userId = userId
         self.weightKg = weightKg
+
+        // A nested ObservableObject does not propagate on its own:
+        // `@Published var outbox` fires only when the *property* is
+        // reassigned, never when the outbox mutates one of its entries.
+        // Forward the outbox's own change notifications so the row-level
+        // "pending sync"/"sync failed" labels actually re-render.
+        outboxObserver = outbox.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor in self?.objectWillChange.send() }
+        }
     }
 
     var todaysEntries: [FoodLogEntry] {
@@ -83,26 +95,140 @@ final class TodayViewModel: ObservableObject {
     private func logEntry(_ entry: FoodLogEntry) {
         outbox.addPending(entry)
         Task {
-            do {
-                try await supabase.from("food_logs").upsert([
-                    "id": AnyJSON.string(entry.id.uuidString),
-                    "user_id": AnyJSON.string(userId.uuidString),
-                    "food_name": AnyJSON.string(entry.foodName),
-                    "calories": AnyJSON.double(entry.calories),
-                    "source": AnyJSON.string(entry.source.rawValue),
-                    "steps_calculated": AnyJSON.integer(entry.stepsCalculated),
-                    "logged_at": AnyJSON.string(ISO8601DateFormatter().string(from: entry.loggedAt)),
-                ] as [String: AnyJSON], onConflict: "id").execute()
-                outbox.markSynced(id: entry.id)
-            } catch {
-                outbox.markFailed(id: entry.id)
-            }
+            await syncEntry(entry)
             // Logging can push stepsNeeded below an already-elevated real
             // step count (e.g. the user walked 15,000 steps before
             // logging anything) — re-check immediately rather than
             // waiting for the next HealthKit callback.
             await syncRealStepsAndCheckEvenMark(realStepsWalked: lastKnownRealSteps)
         }
+    }
+
+    /// Upserts one entry. Safe to call repeatedly for the same entry:
+    /// the `id` is client-generated and `onConflict: "id"` makes the
+    /// write idempotent, which is what lets `retryFailedEntries` exist.
+    private func syncEntry(_ entry: FoodLogEntry) async {
+        do {
+            try await supabase.from("food_logs").upsert([
+                "id": AnyJSON.string(entry.id.uuidString),
+                "user_id": AnyJSON.string(userId.uuidString),
+                "food_name": AnyJSON.string(entry.foodName),
+                "calories": AnyJSON.double(entry.calories),
+                "source": AnyJSON.string(entry.source.rawValue),
+                "steps_calculated": AnyJSON.integer(entry.stepsCalculated),
+                "logged_at": AnyJSON.string(ISO8601DateFormatter().string(from: entry.loggedAt)),
+            ] as [String: AnyJSON], onConflict: "id").execute()
+            outbox.markSynced(id: entry.id)
+        } catch {
+            outbox.markFailed(id: entry.id)
+        }
+    }
+
+    /// Gives every previously-failed entry one more attempt. Called on
+    /// app open so a sync that died with the network doesn't stay stuck
+    /// forever (and so sign-out stops being blocked by it).
+    func retryFailedEntries() async {
+        let failed = outbox.failedEntries
+        guard !failed.isEmpty else { return }
+        for entry in failed {
+            await syncEntry(entry)
+        }
+        // Only re-check once HealthKit has actually reported: writing a
+        // real_steps of 0 at launch would turn today's "not tracked"
+        // (null) into a recorded zero in Day History.
+        if lastKnownRealSteps > 0 {
+            await syncRealStepsAndCheckEvenMark(realStepsWalked: lastKnownRealSteps)
+        }
+    }
+
+    private struct FoodLogRow: Decodable {
+        let id: UUID
+        let food_name: String
+        let calories: Double
+        let source: String
+        let steps_calculated: Int
+        let logged_at: String
+    }
+
+    /// Seeds the outbox from Supabase so today's total survives a
+    /// relaunch. Without this the outbox starts empty on every launch —
+    /// the daily total reads zero and the even mark can never fire.
+    ///
+    /// Deliberately queries a wide (48h) window rather than "today":
+    /// `DayBucketing` decides what counts as today in the *device's*
+    /// calendar, so the query must not do local/UTC bucketing of its own.
+    func loadRecentEntries() async {
+        guard !didLoadRecentEntries else { return }
+
+        let cutoff = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-48 * 60 * 60))
+        let rows: [FoodLogRow]
+        do {
+            rows = try await supabase
+                .from("food_logs")
+                .select()
+                .eq("user_id", value: userId.uuidString)
+                .gte("logged_at", value: cutoff)
+                .order("logged_at", ascending: true)
+                .execute()
+                .value
+        } catch {
+            // Leave the flag unset so the next appear retries; the outbox
+            // keeps whatever this session already logged.
+            return
+        }
+        didLoadRecentEntries = true
+
+        for row in rows {
+            // A row that came back from the server is, by definition,
+            // synced — including one this session thought had failed.
+            guard !outbox.contains(id: row.id) else {
+                outbox.markSynced(id: row.id)
+                continue
+            }
+            guard let loggedAt = Self.parseTimestamp(row.logged_at) else { continue }
+            let entry = FoodLogEntry(
+                id: row.id,
+                foodName: row.food_name,
+                calories: row.calories,
+                source: FoodLogSource(rawValue: row.source) ?? .manual,
+                stepsCalculated: row.steps_calculated,
+                loggedAt: loggedAt,
+                syncState: .synced
+            )
+            outbox.addPending(entry)
+            outbox.markSynced(id: entry.id)
+        }
+
+        // Loading raises stepsNeededToday from zero, so an already-known
+        // step count may now clear the even mark. Skipped when HealthKit
+        // hasn't reported yet — writing real_steps 0 would turn today's
+        // "not tracked" (null) into a recorded zero in Day History.
+        if lastKnownRealSteps > 0 {
+            await syncRealStepsAndCheckEvenMark(realStepsWalked: lastKnownRealSteps)
+        }
+    }
+
+    /// PostgREST renders `timestamptz` with a variable number of
+    /// fractional-second digits (or none at all), and Postgres can emit
+    /// more than the three `ISO8601DateFormatter` accepts — so try the
+    /// fractional form, the plain form, then the string with its
+    /// fractional part stripped.
+    static func parseTimestamp(_ raw: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: raw) { return date }
+
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        if let date = plain.date(from: raw) { return date }
+
+        if let dot = raw.firstIndex(of: ".") {
+            let remainder = raw[raw.index(after: dot)...].drop(while: \.isNumber)
+            if let date = plain.date(from: String(raw[raw.startIndex..<dot]) + String(remainder)) {
+                return date
+            }
+        }
+        return nil
     }
 
     /// Called whenever HealthKit reports an updated step count. Persists

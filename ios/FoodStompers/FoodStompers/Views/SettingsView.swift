@@ -4,14 +4,17 @@ import FoodStompersCore
 
 struct SettingsView: View {
     @EnvironmentObject var authService: AuthService
-    let outbox: FoodLogOutbox
+    @ObservedObject var outbox: FoodLogOutbox
     @State private var signOutBlockedMessage: String?
 
     var body: some View {
         Form {
             Button("Sign Out") {
-                if outbox.hasPendingSync {
-                    signOutBlockedMessage = "You have an item still syncing — wait a moment and try again."
+                // Gated on hasUnsyncedEntries, not hasPendingSync: a
+                // `.failed` entry only exists locally, so signing out
+                // would destroy it. Reopening Today retries it.
+                if outbox.hasUnsyncedEntries {
+                    signOutBlockedMessage = "You have an item that hasn't synced yet — wait a moment and try again."
                 } else {
                     Task { try? await authService.signOut() }
                 }

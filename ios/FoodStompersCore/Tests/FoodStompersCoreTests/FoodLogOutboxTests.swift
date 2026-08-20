@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import FoodStompersCore
 
@@ -33,6 +34,42 @@ final class FoodLogOutboxTests: XCTestCase {
 
         XCTAssertEqual(outbox.entries.count, 1, "a failed sync must never silently remove the item from the log")
         XCTAssertEqual(outbox.entries.first?.syncState, .failed)
+    }
+
+    func testHasUnsyncedEntriesCoversPendingAndFailedNotSynced() {
+        let outbox = FoodLogOutbox()
+        let pending = FoodLogEntry(foodName: "Latte", calories: 190, source: .nutritionix, stepsCalculated: 3800)
+        let willFail = FoodLogEntry(foodName: "Donut", calories: 250, source: .manual, stepsCalculated: 5000)
+        outbox.addPending(pending)
+        outbox.addPending(willFail)
+
+        XCTAssertTrue(outbox.hasUnsyncedEntries, "a pending entry is unsynced")
+
+        outbox.markFailed(id: willFail.id)
+        XCTAssertTrue(outbox.hasUnsyncedEntries, "a failed entry is still unsynced")
+
+        outbox.markSynced(id: pending.id)
+        XCTAssertFalse(outbox.hasPendingSync, "nothing is pending any more…")
+        XCTAssertTrue(outbox.hasUnsyncedEntries, "…but the failed entry must still block sign-out")
+        XCTAssertEqual(outbox.failedEntries.map(\.id), [willFail.id])
+
+        outbox.markSynced(id: willFail.id)
+        XCTAssertFalse(outbox.hasUnsyncedEntries, "only all-synced clears it")
+        XCTAssertTrue(outbox.failedEntries.isEmpty)
+    }
+
+    func testEntriesMutationNotifiesObservers() {
+        let outbox = FoodLogOutbox()
+        let entry = FoodLogEntry(foodName: "Bagel", calories: 300, source: .manual, stepsCalculated: 6000)
+        outbox.addPending(entry)
+
+        var notifications = 0
+        let cancellable = outbox.objectWillChange.sink { _ in notifications += 1 }
+        defer { cancellable.cancel() }
+
+        outbox.markSynced(id: entry.id)
+
+        XCTAssertEqual(notifications, 1, "in-place sync-state changes must publish, or the UI never updates")
     }
 
     func testTotalStepsNeededSumsAcrossMultipleEntries() {

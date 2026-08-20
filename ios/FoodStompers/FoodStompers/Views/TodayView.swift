@@ -44,6 +44,13 @@ struct TodayView: View {
         }
         .padding()
         .onAppear { healthKitService.startObservingTodaySteps() }
+        .task {
+            // Today's log lives in Postgres, not just in memory — seed the
+            // outbox from it so the daily total survives a relaunch, then
+            // give any previously-failed sync one more attempt.
+            await viewModel.loadRecentEntries()
+            await viewModel.retryFailedEntries()
+        }
         .onChange(of: healthKitService.todayStepCount) { _, newValue in
             viewModel.updateRealSteps(newValue ?? 0)
         }

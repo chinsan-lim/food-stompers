@@ -3,7 +3,10 @@ import PackageDescription
 
 let package = Package(
     name: "FoodStompersCore",
-    platforms: [.iOS(.v17)],
+    // macOS is declared only so `swift test` on a Mac gets a deployment
+    // target new enough for Combine (`@Published` in FoodLogOutbox);
+    // the shipped app is iOS-only.
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "FoodStompersCore", targets: ["FoodStompersCore"]),
     ],
