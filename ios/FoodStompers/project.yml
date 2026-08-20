@@ -5,6 +5,12 @@ options:
 packages:
   FoodStompersCore:
     path: ../FoodStompersCore
+  Supabase:
+    url: https://github.com/supabase/supabase-swift
+    from: 2.20.0
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: 7.1.0
 targets:
   FoodStompers:
     type: application
@@ -14,6 +20,10 @@ targets:
       - path: FoodStompers
     dependencies:
       - package: FoodStompersCore
+      - package: Supabase
+        product: Supabase
+      - package: GoogleSignIn
+        product: GoogleSignIn
     info:
       path: FoodStompers/Info.plist
       properties:
