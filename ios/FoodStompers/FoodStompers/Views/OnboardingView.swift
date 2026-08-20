@@ -84,15 +84,19 @@ struct OnboardingView: View {
         errorMessage = nil
         Task {
             guard let userId = authService.currentUserId else { return }
-            try? await authService.supabase
-                .from("profiles")
-                .upsert([
-                    "user_id": AnyJSON.string(userId.uuidString),
-                    "weight_kg": AnyJSON.double(kg),
-                    "weight_unit": AnyJSON.string(weightUnit.rawValue),
-                ] as [String: AnyJSON])
-                .execute()
-            step = .healthKitPermission
+            do {
+                try await authService.supabase
+                    .from("profiles")
+                    .upsert([
+                        "user_id": AnyJSON.string(userId.uuidString),
+                        "weight_kg": AnyJSON.double(kg),
+                        "weight_unit": AnyJSON.string(weightUnit.rawValue),
+                    ] as [String: AnyJSON])
+                    .execute()
+                step = .healthKitPermission
+            } catch {
+                errorMessage = "Couldn't save your weight — check your connection and try again."
+            }
         }
     }
 }
