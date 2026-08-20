@@ -125,9 +125,23 @@ struct DayHistoryView: View {
             isLoading = true
         }
         do {
+            // Bounded to the last 90 days: at this app's (friends/family
+            // beta) scale, Day History has no real need to display or
+            // compute steps-needed for a day from a year ago, and bounding
+            // the window keeps this query's cost independent of how much
+            // history has accumulated. Also mandatory correctness-wise, not
+            // just an optimization: the `food_logs` fetch below is bounded
+            // to the same cutoff, and any day displayed here that isn't
+            // covered by that fetch would silently show a hard-coded `0`
+            // steps-needed (from `stepsNeededByDate[...] ?? 0`) —
+            // indistinguishable from a day the user genuinely ate nothing.
+            // Both queries must share the same cutoff so every row shown
+            // here is backed by real steps-needed data.
+            let ninetyDaysAgo = Date().addingTimeInterval(-90 * 24 * 60 * 60)
             let summaries: [DailyStepsSummary] = try await authService.supabase
                 .from("daily_steps")
                 .select()
+                .gte("date", value: DayBucketing.localDateKey(for: ninetyDaysAgo))
                 .order("date", ascending: false)
                 .execute()
                 .value
@@ -147,13 +161,11 @@ struct DayHistoryView: View {
             // Order descending (newest first) so that if truncation ever
             // does happen, it's the OLDEST days that lose steps-needed data
             // — not today or the recent days a user is actually looking at
-            // in this list. Also cap the lower bound to the last 90 days
-            // regardless of how far back `daily_steps` summaries go: at
-            // this app's (friends/family beta) scale, Day History has no
-            // real need to compute steps-needed for a day from a year ago,
-            // and bounding the window keeps this query's cost independent
-            // of how much history has accumulated.
-            let ninetyDaysAgo = Date().addingTimeInterval(-90 * 24 * 60 * 60)
+            // in this list. `lowerBound` further narrows the cutoff (never
+            // widens it past `ninetyDaysAgo`, since `summaries` above is
+            // already capped to that window) when the actual history is
+            // shorter than 90 days, so this query doesn't reach back
+            // further than the summaries it needs to match up with.
             var lowerBound = ninetyDaysAgo
             if let oldestDate = summaries.map(\.date).min(),
                let oldestRange = DayBucketing.localDayRange(for: oldestDate) {
