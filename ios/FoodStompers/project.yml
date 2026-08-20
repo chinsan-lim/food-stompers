@@ -1,0 +1,28 @@
+# ios/FoodStompers/project.yml
+name: FoodStompers
+options:
+  bundleIdPrefix: com.chinsanlim
+packages:
+  FoodStompersCore:
+    path: ../FoodStompersCore
+targets:
+  FoodStompers:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: FoodStompers
+    dependencies:
+      - package: FoodStompersCore
+    info:
+      path: FoodStompers/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSHealthShareUsageDescription: "food-stompers reads your daily step count to compare it against the calories you've logged."
+    entitlements:
+      path: FoodStompers/FoodStompers.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chinsanlim.foodstompers
