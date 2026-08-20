@@ -29,6 +29,9 @@ targets:
       properties:
         UILaunchScreen: {}
         NSHealthShareUsageDescription: "food-stompers reads your daily step count to compare it against the calories you've logged."
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - com.googleusercontent.apps.<your-google-oauth-client-id>
     entitlements:
       path: FoodStompers/FoodStompers.entitlements
       properties:
