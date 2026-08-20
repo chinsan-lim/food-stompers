@@ -12,6 +12,7 @@ final class AuthService: ObservableObject {
 
     init() {
         supabase = SupabaseClient(supabaseURL: SupabaseConfig.projectURL, supabaseKey: SupabaseConfig.anonKey)
+        GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: GoogleSignInConfig.clientID)
     }
 
     func restoreSession() async {

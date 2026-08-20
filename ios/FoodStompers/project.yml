@@ -29,6 +29,13 @@ targets:
       properties:
         UILaunchScreen: {}
         NSHealthShareUsageDescription: "food-stompers reads your daily step count to compare it against the calories you've logged."
+        # NOT filled in: same Google Cloud Console OAuth client as
+        # GoogleSignInConfig.clientID in SupabaseConfig.swift — fill in both
+        # together from your own Google Cloud Console before Google sign-in
+        # will work end-to-end. This key is YAML/plist (full client ID,
+        # including the .apps.googleusercontent.com suffix), so its
+        # placeholder string is separate from the Swift one.
+        GIDClientID: "<your-google-oauth-client-id>.apps.googleusercontent.com"
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - com.googleusercontent.apps.<your-google-oauth-client-id>
