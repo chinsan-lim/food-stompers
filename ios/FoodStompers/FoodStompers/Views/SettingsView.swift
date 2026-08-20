@@ -54,6 +54,19 @@ struct SettingsView: View {
                         .disabled(isSavingWeight)
                 }
             }
+            .onChange(of: weightUnit) { oldUnit, newUnit in
+                // Without this, flipping the segmented picker leaves the
+                // displayed number unchanged but reinterprets it in the new
+                // unit — e.g. a pre-filled "154.3" (lb, from a stored 70kg)
+                // becomes "154.3 kg" the instant "kg" is tapped, silently
+                // saving a ~2.2x wrong weight if the user doesn't also edit
+                // the text. Re-convert through canonical kg so the number
+                // always represents the same real weight as before the tap.
+                guard oldUnit != newUnit, let value = Double(weightInput) else { return }
+                let kg = WeightCanonicalizer.toCanonicalKg(value: value, unit: oldUnit)
+                let converted = WeightCanonicalizer.fromCanonicalKg(kg: kg, unit: newUnit)
+                weightInput = Self.trimmedWeightString(converted)
+            }
 
             Section {
                 Button("Sign Out") {

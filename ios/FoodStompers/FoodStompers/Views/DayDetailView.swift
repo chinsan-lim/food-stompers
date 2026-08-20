@@ -1,5 +1,6 @@
 // ios/FoodStompers/FoodStompers/Views/DayDetailView.swift
 import SwiftUI
+import FoodStompersCore
 
 /// Read-only drill-in from `DayHistoryView`: the full food log for one past
 /// day, in the same list layout as `TodayView`'s log — but no search bar,
@@ -10,6 +11,13 @@ struct DayDetailView: View {
     /// `yyyy-MM-dd`, as shown in `DayHistoryView` and stored in
     /// `daily_steps.date`.
     let date: String
+    /// The same steps-needed/real-steps totals `DayHistoryView`'s row
+    /// already computed for this day — passed straight through rather
+    /// than re-derived here, so the detail view matches the row it was
+    /// opened from exactly. Read-only: no tap-to-flip, since that's a
+    /// Today-only interaction.
+    let stepsNeeded: Int
+    let realSteps: Int?
 
     @State private var entries: [DayLogEntry] = []
     @State private var isLoading = true
@@ -23,32 +31,53 @@ struct DayDetailView: View {
     }
 
     var body: some View {
-        Group {
-            if isLoading {
-                ProgressView()
-            } else if let errorMessage {
-                VStack(spacing: 12) {
-                    Text(errorMessage)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.red)
-                    Button("Try Again") { Task { await load() } }
-                        .buttonStyle(.borderedProminent)
+        VStack(spacing: 0) {
+            // Same totals `DayHistoryView`'s row shows, matching Today's
+            // layout — read-only, no tap-to-flip.
+            HStack {
+                Text("\(stepsNeeded) steps needed")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let realSteps {
+                    Text("\(realSteps) steps walked")
+                        .font(.subheadline)
+                } else {
+                    Text("not tracked")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
-                .padding()
-            } else if entries.isEmpty {
-                Text("Nothing logged this day.").foregroundStyle(.secondary)
-            } else {
-                List(entries) { entry in
-                    HStack {
-                        Text(entry.food_name)
-                        if entry.source == "manual" {
-                            Text("manual").font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding()
+
+            Group {
+                if isLoading {
+                    ProgressView()
+                } else if let errorMessage {
+                    VStack(spacing: 12) {
+                        Text(errorMessage)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.red)
+                        Button("Try Again") { Task { await load() } }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding()
+                } else if entries.isEmpty {
+                    Text("Nothing logged this day.").foregroundStyle(.secondary)
+                } else {
+                    List(entries) { entry in
+                        HStack {
+                            Text(entry.food_name)
+                            if entry.source == "manual" {
+                                Text("manual").font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("\(entry.steps_calculated) steps")
                         }
-                        Spacer()
-                        Text("\(entry.steps_calculated) steps")
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(date)
         .task { await load() }
@@ -61,7 +90,7 @@ struct DayDetailView: View {
             isLoading = false
             return
         }
-        guard let range = TodayViewModel.localDayRange(for: date) else {
+        guard let range = DayBucketing.localDayRange(for: date) else {
             errorMessage = "Couldn't determine that day's range."
             isLoading = false
             return

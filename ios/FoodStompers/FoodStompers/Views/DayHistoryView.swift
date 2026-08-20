@@ -1,12 +1,13 @@
 // ios/FoodStompers/FoodStompers/Views/DayHistoryView.swift
 import SwiftUI
+import FoodStompersCore
 
 /// A `DailyStepsSummary` row (from `daily_steps`) merged with the
 /// steps-needed total for that day, derived by summing `food_logs
 /// .steps_calculated` — `daily_steps` itself has no such column, the same
 /// way `TodayViewModel.stepsNeededToday` derives today's total from the
 /// log rather than a stored value.
-private struct DayHistoryRow: Identifiable {
+private struct DayHistoryRow: Identifiable, Hashable {
     let date: String
     let realSteps: Int?
     let evenMarkAt: String?
@@ -20,6 +21,12 @@ struct DayHistoryView: View {
     @State private var rows: [DayHistoryRow] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
+    /// Guards against `.onAppear` re-running the load on the very first
+    /// appearance, when `.task` is already handling it. Set once `.task`'s
+    /// initial load finishes; every appearance after that (tab revisited,
+    /// or popping back from `DayDetailView`) triggers a fresh reload
+    /// instead — see `body`'s `.onAppear`.
+    @State private var hasLoadedOnce = false
 
     var body: some View {
         NavigationStack {
@@ -39,7 +46,7 @@ struct DayHistoryView: View {
                     Text("No days logged yet.").foregroundStyle(.secondary)
                 } else {
                     List(rows) { row in
-                        NavigationLink(value: row.date) {
+                        NavigationLink(value: row) {
                             HStack {
                                 Text(row.date)
                                 if row.evenMarkAt != nil {
@@ -59,14 +66,29 @@ struct DayHistoryView: View {
                             }
                         }
                     }
+                    .refreshable { await loadSummaries() }
                 }
             }
             .navigationTitle("Day History")
-            .navigationDestination(for: String.self) { date in
-                DayDetailView(date: date)
+            .navigationDestination(for: DayHistoryRow.self) { row in
+                DayDetailView(date: row.date, stepsNeeded: row.stepsNeeded, realSteps: row.realSteps)
             }
         }
-        .task { await loadSummaries() }
+        .task {
+            await loadSummaries()
+            hasLoadedOnce = true
+        }
+        .onAppear {
+            // `.task` fires once per view identity, and `TabView` keeps a
+            // visited tab mounted — so without this, logging food on Today
+            // and switching back here would keep showing a stale (often
+            // zero) steps-needed for today until the app relaunched. Guard
+            // on `hasLoadedOnce` so this doesn't double-fire alongside
+            // `.task` on the very first appearance.
+            if hasLoadedOnce {
+                Task { await loadSummaries() }
+            }
+        }
         .onChange(of: authService.sessionExpired) { wasExpired, isExpired in
             // Same reasoning as `TodayView`: `.task` fires once per view
             // identity and this view stays mounted across a session-expiry
@@ -107,16 +129,33 @@ struct DayHistoryView: View {
             // scopes this to the signed-in user, same as `TodayViewModel`)
             // and grouped locally by the same local-calendar-day key used
             // to write `daily_steps.date`, so the two line up.
-            let logRows: [StepsCalculatedRow] = try await authService.supabase
+            //
+            // Bounded and ordered deliberately, mirroring
+            // `TodayViewModel.loadRecentEntries`: PostgREST caps response
+            // rows (1000 by default), and past that cap, which rows get
+            // dropped is nondeterministic without an explicit `.order()` —
+            // so an unbounded, unordered fetch could silently truncate and
+            // read a low or zero steps-needed for some days once a user has
+            // enough history. Scope the lower bound to the oldest loaded
+            // `daily_steps` summary's day start — nothing older than that
+            // contributes to any row being displayed.
+            var logsQuery = authService.supabase
                 .from("food_logs")
                 .select("logged_at, steps_calculated")
+            if let oldestDate = summaries.map(\.date).min(),
+               let oldestRange = DayBucketing.localDayRange(for: oldestDate) {
+                let isoFormatter = ISO8601DateFormatter()
+                logsQuery = logsQuery.gte("logged_at", value: isoFormatter.string(from: oldestRange.start))
+            }
+            let logRows: [StepsCalculatedRow] = try await logsQuery
+                .order("logged_at")
                 .execute()
                 .value
 
             var stepsNeededByDate: [String: Int] = [:]
             for row in logRows {
                 guard let loggedAt = TodayViewModel.parseTimestamp(row.logged_at) else { continue }
-                let key = TodayViewModel.localDateKey(for: loggedAt)
+                let key = DayBucketing.localDateKey(for: loggedAt)
                 stepsNeededByDate[key, default: 0] += row.steps_calculated
             }
 
