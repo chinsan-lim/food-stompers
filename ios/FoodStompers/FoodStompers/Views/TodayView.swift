@@ -5,21 +5,9 @@ import FoodStompersCore
 struct TodayView: View {
     @EnvironmentObject var authService: AuthService
     @EnvironmentObject var healthKitService: HealthKitService
-    @StateObject private var viewModel: TodayViewModel
+    @ObservedObject var viewModel: TodayViewModel
     @State private var showingManualEntry = false
     @State private var searchDebounceTask: Task<Void, Never>?
-
-    init() {
-        // Placeholder init satisfied properly once AuthService/weight are
-        // available from the environment; wired via `.task` below in a
-        // real build this would be constructed with the loaded weight.
-        _viewModel = StateObject(wrappedValue: TodayViewModel(
-            nutritionix: NutritionixService(supabase: AuthService().supabase),
-            supabase: AuthService().supabase,
-            userId: UUID(),
-            weightKg: 70
-        ))
-    }
 
     var body: some View {
         VStack(spacing: 16) {

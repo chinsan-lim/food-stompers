@@ -5,6 +5,7 @@ struct ContentView: View {
     @StateObject private var authService = AuthService()
     @StateObject private var healthKitService = HealthKitService()
     @State private var hasProfile = false
+    @State private var weightKg: Double?
     @State private var isLoading = true
 
     var body: some View {
@@ -13,31 +14,44 @@ struct ContentView: View {
                 ProgressView()
             } else if authService.currentUserId == nil {
                 SignInView()
-            } else if !hasProfile {
+            } else if !hasProfile || weightKg == nil {
                 // First-ever onboarding: full flow, weight entry included.
-                OnboardingView(onComplete: { hasProfile = true })
+                // Re-run loadInitialState() (rather than just flipping
+                // hasProfile) so weightKg — upserted to `profiles` during
+                // the flow but never known to this view otherwise — gets
+                // populated too; without it the routing condition above
+                // never clears and onboarding never hands off to
+                // MainTabsView.
+                OnboardingView(onComplete: { Task { await loadInitialState() } })
             } else if !healthKitService.hasRequestedOnThisDevice {
-                // Existing account, new device: weight is already known,
-                // but this device has never been asked for HealthKit access.
+                // Existing account (weight already known), but this
+                // device has never been asked for HealthKit access —
+                // carried over from Task 17's resume-flow fix.
                 OnboardingView(onComplete: {}, startAtHealthKitOnly: true)
-            } else {
-                TodayView()
+            } else if let userId = authService.currentUserId, let weightKg {
+                MainTabsView(userId: userId, weightKg: weightKg, supabase: authService.supabase)
             }
         }
         .environmentObject(authService)
         .environmentObject(healthKitService)
-        .task {
-            await authService.restoreSession()
-            if let userId = authService.currentUserId {
-                hasProfile = (try? await authService.supabase
-                    .from("profiles")
-                    .select("user_id")
-                    .eq("user_id", value: userId.uuidString)
-                    .single()
-                    .execute()) != nil
-            }
-            isLoading = false
+        .task { await loadInitialState() }
+    }
+
+    private func loadInitialState() async {
+        await authService.restoreSession()
+        if let userId = authService.currentUserId {
+            struct ProfileRow: Decodable { let weight_kg: Double }
+            let row: ProfileRow? = try? await authService.supabase
+                .from("profiles")
+                .select("weight_kg")
+                .eq("user_id", value: userId.uuidString)
+                .single()
+                .execute()
+                .value
+            hasProfile = row != nil
+            weightKg = row?.weight_kg
         }
+        isLoading = false
     }
 }
 
