@@ -20,7 +20,11 @@ struct MainTabsView: View {
                 .tabItem { Label("Today", systemImage: "figure.walk") }
             DayHistoryView()
                 .tabItem { Label("History", systemImage: "calendar") }
-            SettingsView(outbox: todayViewModel.outbox, onRetry: { await todayViewModel.retryFailedEntries() })
+            SettingsView(
+                outbox: todayViewModel.outbox,
+                onRetry: { await todayViewModel.retryFailedEntries() },
+                onWeightUpdated: { newWeightKg in todayViewModel.updateWeightKg(newWeightKg) }
+            )
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
     }

@@ -1,40 +1,169 @@
 // ios/FoodStompers/FoodStompers/Views/SettingsView.swift
 import SwiftUI
 import FoodStompersCore
+import Supabase
 
 struct SettingsView: View {
     @EnvironmentObject var authService: AuthService
     @ObservedObject var outbox: FoodLogOutbox
     let onRetry: () async -> Void
+    /// Lets `MainTabsView` propagate a saved weight change to the already
+    /// -constructed `TodayViewModel` (owned above this view in the
+    /// hierarchy) so steps calculated for food logged *after* the edit use
+    /// the corrected weight without an app restart. Mirrors the `onRetry`
+    /// closure-down pattern already used here.
+    let onWeightUpdated: (Double) -> Void
+
     @State private var signOutBlockedMessage: String?
     @State private var isRetrying = false
 
+    @State private var isLoadingWeight = true
+    @State private var weightLoadErrorMessage: String?
+    @State private var weightInput: String = ""
+    @State private var weightUnit: WeightUnit = .lb
+    @State private var weightErrorMessage: String?
+    @State private var weightSavedMessage: String?
+    @State private var isSavingWeight = false
+
     var body: some View {
         Form {
-            Button("Sign Out") {
-                // Gated on hasUnsyncedEntries, not hasPendingSync: a
-                // `.failed` entry only exists locally, so signing out
-                // would destroy it. Reopening Today retries it.
-                if outbox.hasUnsyncedEntries {
-                    signOutBlockedMessage = "You have an item that failed to sync — tap Retry, or try again once you're back online."
+            Section("Weight") {
+                if isLoadingWeight {
+                    ProgressView()
+                } else if let weightLoadErrorMessage {
+                    Text(weightLoadErrorMessage).foregroundStyle(.red)
+                    Button("Try Again") { Task { await loadWeight() } }
                 } else {
-                    Task { try? await authService.signOut() }
+                    HStack {
+                        TextField("Weight", text: $weightInput)
+                            .keyboardType(.decimalPad)
+                            .textFieldStyle(.roundedBorder)
+                        Picker("Unit", selection: $weightUnit) {
+                            Text("lb").tag(WeightUnit.lb)
+                            Text("kg").tag(WeightUnit.kg)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    if let weightErrorMessage {
+                        Text(weightErrorMessage).foregroundStyle(.red)
+                    }
+                    if let weightSavedMessage {
+                        Text(weightSavedMessage).foregroundStyle(.secondary)
+                    }
+                    Button("Save Weight") { saveWeight() }
+                        .disabled(isSavingWeight)
                 }
             }
-            if let signOutBlockedMessage {
-                Text(signOutBlockedMessage).foregroundStyle(.red)
-                Button("Retry") {
-                    isRetrying = true
-                    Task {
-                        await onRetry()
-                        isRetrying = false
-                        if !outbox.hasUnsyncedEntries {
-                            self.signOutBlockedMessage = nil
-                        }
+
+            Section {
+                Button("Sign Out") {
+                    // Gated on hasUnsyncedEntries, not hasPendingSync: a
+                    // `.failed` entry only exists locally, so signing out
+                    // would destroy it. Reopening Today retries it.
+                    if outbox.hasUnsyncedEntries {
+                        signOutBlockedMessage = "You have an item that failed to sync — tap Retry, or try again once you're back online."
+                    } else {
+                        Task { try? await authService.signOut() }
                     }
                 }
-                .disabled(isRetrying)
+                if let signOutBlockedMessage {
+                    Text(signOutBlockedMessage).foregroundStyle(.red)
+                    Button("Retry") {
+                        isRetrying = true
+                        Task {
+                            await onRetry()
+                            isRetrying = false
+                            if !outbox.hasUnsyncedEntries {
+                                self.signOutBlockedMessage = nil
+                            }
+                        }
+                    }
+                    .disabled(isRetrying)
+                }
             }
         }
+        .task { await loadWeight() }
+    }
+
+    private struct ProfileWeightRow: Decodable {
+        let weight_kg: Double
+        let weight_unit: String
+    }
+
+    /// Pre-fills the field with the weight already on file, so opening
+    /// Settings doesn't present a blank form the user has to guess at.
+    private func loadWeight() async {
+        guard let userId = authService.currentUserId else {
+            weightLoadErrorMessage = "Sign in to edit your weight."
+            isLoadingWeight = false
+            return
+        }
+        isLoadingWeight = true
+        do {
+            let row: ProfileWeightRow? = try await authService.supabase
+                .from("profiles")
+                .select("weight_kg, weight_unit")
+                .eq("user_id", value: userId.uuidString)
+                .maybeSingle()
+                .execute()
+                .value
+            if let row {
+                let unit = WeightUnit(rawValue: row.weight_unit) ?? .lb
+                weightUnit = unit
+                let displayValue = WeightCanonicalizer.fromCanonicalKg(kg: row.weight_kg, unit: unit)
+                weightInput = Self.trimmedWeightString(displayValue)
+            }
+            weightLoadErrorMessage = nil
+        } catch {
+            weightLoadErrorMessage = "Couldn't load your current weight — check your connection."
+        }
+        isLoadingWeight = false
+    }
+
+    /// Same validation as `OnboardingView.submitWeight()`: a positive
+    /// entered value that canonicalizes to a sane human weight range.
+    private func saveWeight() {
+        weightSavedMessage = nil
+        guard let value = Double(weightInput), value > 0 else {
+            weightErrorMessage = "Enter a valid weight."
+            return
+        }
+        let kg = WeightCanonicalizer.toCanonicalKg(value: value, unit: weightUnit)
+        guard kg > 20, kg < 300 else {
+            weightErrorMessage = "That doesn't look like a valid weight."
+            return
+        }
+        weightErrorMessage = nil
+        isSavingWeight = true
+        Task {
+            guard let userId = authService.currentUserId else {
+                weightErrorMessage = "Sign in to edit your weight."
+                isSavingWeight = false
+                return
+            }
+            do {
+                try await authService.supabase
+                    .from("profiles")
+                    .upsert([
+                        "user_id": AnyJSON.string(userId.uuidString),
+                        "weight_kg": AnyJSON.double(kg),
+                        "weight_unit": AnyJSON.string(weightUnit.rawValue),
+                    ] as [String: AnyJSON])
+                    .execute()
+                onWeightUpdated(kg)
+                weightSavedMessage = "Saved."
+            } catch {
+                weightErrorMessage = "Couldn't save your weight — check your connection and try again."
+            }
+            isSavingWeight = false
+        }
+    }
+
+    private static func trimmedWeightString(_ value: Double) -> String {
+        let rounded = (value * 10).rounded() / 10
+        if rounded == rounded.rounded() {
+            return String(Int(rounded))
+        }
+        return String(rounded)
     }
 }
