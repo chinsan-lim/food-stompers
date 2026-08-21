@@ -1,0 +1,48 @@
+# ios/FoodStompers/project.yml
+name: FoodStompers
+options:
+  bundleIdPrefix: com.chinsanlim
+packages:
+  FoodStompersCore:
+    path: ../FoodStompersCore
+  Supabase:
+    url: https://github.com/supabase/supabase-swift
+    from: 2.20.0
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: 7.1.0
+targets:
+  FoodStompers:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: FoodStompers
+    dependencies:
+      - package: FoodStompersCore
+      - package: Supabase
+        product: Supabase
+      - package: GoogleSignIn
+        product: GoogleSignIn
+    info:
+      path: FoodStompers/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSHealthShareUsageDescription: "food-stompers reads your daily step count to compare it against the calories you've logged."
+        # NOT filled in: same Google Cloud Console OAuth client as
+        # GoogleSignInConfig.clientID in SupabaseConfig.swift — fill in both
+        # together from your own Google Cloud Console before Google sign-in
+        # will work end-to-end. This key is YAML/plist (full client ID,
+        # including the .apps.googleusercontent.com suffix), so its
+        # placeholder string is separate from the Swift one.
+        GIDClientID: "<your-google-oauth-client-id>.apps.googleusercontent.com"
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - com.googleusercontent.apps.<your-google-oauth-client-id>
+    entitlements:
+      path: FoodStompers/FoodStompers.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chinsanlim.foodstompers

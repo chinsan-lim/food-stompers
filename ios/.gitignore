@@ -1,0 +1,7 @@
+FoodStompers/FoodStompers.xcodeproj/
+FoodStompers/FoodStompers/Info.plist
+FoodStompers/FoodStompers/FoodStompers.entitlements
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
