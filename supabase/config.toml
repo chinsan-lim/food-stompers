@@ -334,6 +334,19 @@ skip_nonce_check = false
 # If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
 email_optional = false
 
+[auth.external.google]
+enabled = true
+# Both the Web and iOS OAuth clients, comma-separated: the app signs in via
+# GoogleSignIn's native iOS SDK (supabase.auth.signInWithIdToken), so the ID
+# token's `aud` claim is the iOS client, not the Web one — Supabase needs
+# both listed to accept it.
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+# DO NOT commit your OAuth provider secret to git. Use environment variable substitution instead:
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+# The native iOS SDK doesn't produce a nonce Supabase's OIDC flow expects;
+# required for the native sign-in flow to succeed, not just local dev.
+skip_nonce_check = true
+
 # Allow Solana wallet holders to sign in to your project via the Sign in with Solana (SIWS, EIP-4361) standard.
 # You can configure "web3" rate limit in the [auth.rate_limit] section and set up [auth.captcha] if self-hosting.
 [auth.web3.solana]
