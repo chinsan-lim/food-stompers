@@ -4,7 +4,7 @@ import Foundation
 enum SupabaseConfig {
     // Local Supabase dev stack (started via `supabase start`).
     // Safe to compile into the client — the anon key is a public,
-    // RLS-constrained key, not a secret (the Nutritionix key never
+    // RLS-constrained key, not a secret (the FDC API key never
     // appears in this app, per the Edge Function proxy).
     //
     // This is Supabase's standard, publicly-documented local-dev demo

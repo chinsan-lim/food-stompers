@@ -5,7 +5,7 @@ import XCTest
 final class FoodLogOutboxTests: XCTestCase {
     func testAddPendingAppearsImmediatelyAndCountsTowardTotal() {
         let outbox = FoodLogOutbox()
-        let entry = FoodLogEntry(foodName: "Big Mac", calories: 563, source: .nutritionix, stepsCalculated: 11260)
+        let entry = FoodLogEntry(foodName: "Big Mac", calories: 563, source: .fdc, stepsCalculated: 11260)
 
         outbox.addPending(entry)
 
@@ -16,7 +16,7 @@ final class FoodLogOutboxTests: XCTestCase {
 
     func testMarkSyncedClearsHasPendingSync() {
         let outbox = FoodLogOutbox()
-        let entry = FoodLogEntry(foodName: "Fries", calories: 320, source: .nutritionix, stepsCalculated: 6400)
+        let entry = FoodLogEntry(foodName: "Fries", calories: 320, source: .fdc, stepsCalculated: 6400)
         outbox.addPending(entry)
 
         outbox.markSynced(id: entry.id)
@@ -38,7 +38,7 @@ final class FoodLogOutboxTests: XCTestCase {
 
     func testHasUnsyncedEntriesCoversPendingAndFailedNotSynced() {
         let outbox = FoodLogOutbox()
-        let pending = FoodLogEntry(foodName: "Latte", calories: 190, source: .nutritionix, stepsCalculated: 3800)
+        let pending = FoodLogEntry(foodName: "Latte", calories: 190, source: .fdc, stepsCalculated: 3800)
         let willFail = FoodLogEntry(foodName: "Donut", calories: 250, source: .manual, stepsCalculated: 5000)
         outbox.addPending(pending)
         outbox.addPending(willFail)
@@ -75,7 +75,7 @@ final class FoodLogOutboxTests: XCTestCase {
     func testTotalStepsNeededSumsAcrossMultipleEntries() {
         let outbox = FoodLogOutbox()
         outbox.addPending(FoodLogEntry(foodName: "A", calories: 100, source: .manual, stepsCalculated: 2000))
-        outbox.addPending(FoodLogEntry(foodName: "B", calories: 200, source: .nutritionix, stepsCalculated: 4000))
+        outbox.addPending(FoodLogEntry(foodName: "B", calories: 200, source: .fdc, stepsCalculated: 4000))
 
         XCTAssertEqual(outbox.totalStepsNeeded(), 6000)
     }

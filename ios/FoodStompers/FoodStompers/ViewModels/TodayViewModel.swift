@@ -15,7 +15,7 @@ final class TodayViewModel: ObservableObject {
     @Published var loadErrorMessage: String?
 
     private let sequencer = SearchRequestSequencer()
-    private let nutritionix: NutritionixService
+    private let foodSearch: FoodSearchService
     private let supabase: SupabaseClient
     private let userId: UUID
     private var weightKg: Double
@@ -23,8 +23,8 @@ final class TodayViewModel: ObservableObject {
     private var outboxObserver: AnyCancellable?
     private var didLoadRecentEntries = false
 
-    init(nutritionix: NutritionixService, supabase: SupabaseClient, userId: UUID, weightKg: Double) {
-        self.nutritionix = nutritionix
+    init(foodSearch: FoodSearchService, supabase: SupabaseClient, userId: UUID, weightKg: Double) {
+        self.foodSearch = foodSearch
         self.supabase = supabase
         self.userId = userId
         self.weightKg = weightKg
@@ -84,7 +84,7 @@ final class TodayViewModel: ObservableObject {
             return
         }
         do {
-            let results = try await nutritionix.search(query: searchQuery)
+            let results = try await foodSearch.search(query: searchQuery)
             guard sequencer.isCurrent(sequence: sequence) else { return }
             searchResults = results
             searchErrorMessage = nil
@@ -97,7 +97,7 @@ final class TodayViewModel: ObservableObject {
 
     func logFoundItem(_ result: FoodSearchResult) {
         let steps = StepsCalculator.stepsToBurn(calories: result.calories, weightKg: weightKg)
-        let entry = FoodLogEntry(foodName: result.food_name, calories: result.calories, source: .nutritionix, stepsCalculated: steps)
+        let entry = FoodLogEntry(foodName: result.food_name, calories: result.calories, source: .fdc, stepsCalculated: steps)
         logEntry(entry)
     }
 
