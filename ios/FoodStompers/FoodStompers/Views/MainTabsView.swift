@@ -12,7 +12,7 @@ struct MainTabsView: View {
 
     init(userId: UUID, weightKg: Double, supabase: SupabaseClient, onWeightUpdated: @escaping (Double) -> Void) {
         _todayViewModel = StateObject(wrappedValue: TodayViewModel(
-            nutritionix: NutritionixService(supabase: supabase),
+            foodSearch: FoodSearchService(supabase: supabase),
             supabase: supabase,
             userId: userId,
             weightKg: weightKg

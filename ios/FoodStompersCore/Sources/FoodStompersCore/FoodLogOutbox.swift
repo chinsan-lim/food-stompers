@@ -2,7 +2,7 @@ import Combine
 import Foundation
 
 public enum FoodLogSource: String, Codable, Sendable {
-    case nutritionix
+    case fdc
     case manual
 }
 

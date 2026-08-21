@@ -1,4 +1,4 @@
-// ios/FoodStompers/FoodStompers/Services/NutritionixService.swift
+// ios/FoodStompers/FoodStompers/Services/FoodSearchService.swift
 import Foundation
 import Supabase
 
@@ -8,13 +8,13 @@ struct FoodSearchResult: Identifiable, Equatable {
     let calories: Double
 }
 
-enum NutritionixServiceError: Error {
+enum FoodSearchServiceError: Error {
     case rateLimited
     case upstreamFailure
     case unexpected
 }
 
-final class NutritionixService {
+final class FoodSearchService {
     private let supabase: SupabaseClient
 
     init(supabase: SupabaseClient) {
@@ -27,18 +27,18 @@ final class NutritionixService {
 
         do {
             let response: ResponseBody = try await supabase.functions.invoke(
-                "nutritionix-proxy",
+                "food-search-proxy",
                 options: .init(body: RequestBody(query: query))
             )
             return response.results
         } catch let error as FunctionsError {
             switch error {
             case .httpError(let code, _) where code == 429:
-                throw NutritionixServiceError.rateLimited
+                throw FoodSearchServiceError.rateLimited
             case .httpError(let code, _) where code == 502:
-                throw NutritionixServiceError.upstreamFailure
+                throw FoodSearchServiceError.upstreamFailure
             default:
-                throw NutritionixServiceError.unexpected
+                throw FoodSearchServiceError.unexpected
             }
         }
     }
